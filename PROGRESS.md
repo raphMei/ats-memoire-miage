@@ -7,7 +7,7 @@
 | Init  | Structure du projet | ✅ Terminé |
 | 1 | Extraction texte depuis PDF | ✅ Terminé |
 | 2 | Traitement linguistique et NER | ✅ Terminé |
-| 3 | Normalisation des données | 🔒 Verrouillée |
+| 3 | Normalisation des données | ✅ Terminé |
 | 4 | Matching candidat-offre | 🔒 Verrouillée |
 | 5 | Protocole d'évaluation à quatre tests | 🔒 Verrouillée |
 
@@ -107,6 +107,47 @@ téléphone, lieu, compétences, formations, expériences et langues.
 1. **Nom trop long (SpaCy)** : sur les CV dont la 2e ligne contient le titre de poste sur la même ligne ("Alice Dupont Data Engineer — 3 ans d'expérience"), SpaCy tague toute la phrase comme entité `PER`. **Correctif Phase 3** : tronquer le nom au premier token détecté comme intitulé de poste.
 2. **CV2 (2 colonnes) : 0 expériences** : le texte mélangé par pdfplumber place titre et date sur la même ligne sans retour chariot séparateur ; le parser de section ne retrouve pas la structure attendue. **Conséquence mesurée en Phase 5 Test T2** (robustesse au format).
 3. **CV5 (Fatima Benali) : 0 expériences** : l'expérience "Projet Portfolio" a une date (`Janvier 2023 – Aujourd'hui`) sur la même ligne que le titre ; aucune ligne précédente à analyser comme titre de poste. Le parser remonte la ligne `i-1` qui est vide. **Correctif possible** : analyser aussi le texte avant l'intervalle sur la ligne courante (déjà implémenté mais les CV multi-lignes inversent l'ordre).
+
+---
+
+---
+
+## Phase 3 — Normalisation des données (26/05/2026)
+
+### Objectif
+Harmoniser les `ProfilCandidat` issus de la Phase 2 pour permettre une comparaison
+fiable en Phase 4 : synonymes compétences, formes canoniques de postes, troncature
+des noms, et calcul d'expérience sans double-comptage des périodes chevauchantes.
+
+### Fichiers créés
+| Fichier | Rôle |
+|---------|------|
+| `src/normalisation/normaliseur.py` | `normaliser_competences()`, `normaliser_postes()`, `normaliser_nom()` |
+| `src/normalisation/calcul_experience.py` | `fusionner_intervalles()`, `calculer_experience_mois()`, `periodes_depuis_experiences()` |
+| `tests/normalisation/test_normalisation.py` | 39 tests unitaires (6 classes), **39/39 verts** |
+| `scripts/demo_phase3.py` | Chaîne P1 → P2 → P3, tableau comparatif brut/normalisé |
+
+### Résultats sur les 6 CV
+| CV | Nom brut | Nom normalisé | Compétences | Exp. brute | Exp. fusion |
+|----|----------|---------------|-------------|------------|-------------|
+| CV1 Carlos Garcia | Carlos Garcia | Carlos Garcia ✔ | 18 → 18 | 114 mois | 114 mois |
+| CV2 2 colonnes | Carlos Garcia | Carlos Garcia ✔ | 15 → 15 | 0 (P2 ⚠) | 0 |
+| CV3 Alice Dupont | Alice Dupont **Data Engineer** | Alice Dupont ✔ | 11 → 11 | 55 mois | 55 mois |
+| CV4 Bob Martin | Bob Martin **Developpeur Python** | Bob Martin ✔ | 11 → 11 | 31 mois | 31 mois |
+| CV5 Fatima Benali | Fatima Benali **Data Engineer** | Fatima Benali ✔ | 11 → 11 | 0 (P2 ⚠) | 0 |
+| CV6 Thomas Bernard | Thomas Bernard **Data Engineer Senior** | Thomas Bernard ✔ | 16 → 16 | 99 mois | 99 mois |
+
+**Correctif Phase 2 appliqué** : `normaliser_nom()` tronque correctement les noms contenant le titre de poste.
+
+### Décisions techniques
+- **`fusionner_intervalles()`** : algorithme O(n log n) par tri + parcours linéaire. Gère chevauchements partiels, imbrications totales, périodes invalides (fin < début).
+- **Aucun synonyme de compétence appliqué sur ces CV** : les textes utilisent déjà les formes canoniques (`python`, `docker`, etc. sans abréviations). La colonne "Comp brut → Comp normalisé" reste identique — comportement attendu, la colonne sera utile sur des données réelles.
+- **Normalisation des postes** : `Data Engineer Senior` → `ingénieur données` (correspondance partielle sur `data engineer`). Fonctionne grâce à la recherche de sous-chaîne dans `SYNONYMES_POSTES`.
+- **`normaliser_nom()` via regex** : tronque au premier token reconnu comme intitulé de poste (`data`, `engineer`, `développeur`, `senior`…). Plus rapide et déterministe que de repasser SpaCy.
+
+### Limites identifiées
+- **CV2 et CV5 : expérience toujours à 0** — le problème vient de la Phase 2 (pas d'expériences détectées). La Phase 3 ne peut pas compenser une extraction ratée en amont.
+- **Pas de chevauchements observés** sur les CV fictifs (tous séquentiels) — l'algorithme de fusion est validé par tests unitaires avec des données synthétiques, mais ne sera exercé sur données réelles qu'en Phase 4/5.
 
 ---
 
