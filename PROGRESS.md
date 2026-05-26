@@ -6,7 +6,7 @@
 |-------|----------|--------|
 | Init  | Structure du projet | ✅ Terminé |
 | 1 | Extraction texte depuis PDF | ✅ Terminé |
-| 2 | Traitement linguistique et NER | 🔒 Verrouillée |
+| 2 | Traitement linguistique et NER | ✅ Terminé |
 | 3 | Normalisation des données | 🔒 Verrouillée |
 | 4 | Matching candidat-offre | 🔒 Verrouillée |
 | 5 | Protocole d'évaluation à quatre tests | 🔒 Verrouillée |
@@ -68,6 +68,45 @@ automatique sur l'OCR si une page contient moins de `SEUIL_CHARS_PAGE_NATIVE` (5
 ### Limites identifiées
 - **CV2 (2 colonnes) : seulement 1 008 chars** extraits vs ~1 900 pour le même contenu en 1 colonne. pdfplumber lit les colonnes dans l'ordre de flux du PDF, ce qui peut fusionner ou tronquer du texte. La Phase 2 (NER) devra être robuste à ce bruit ; en Phase 5 Test T2 ce delta sera mesuré précisément.
 - **OCR non testée sur PDF scannés réels** : les CV fournis sont tous natifs. La bascule OCR a été validée par mock ; un test sur vrai scan confirmerait le comportement.
+
+---
+
+---
+
+## Phase 2 — Traitement linguistique et NER (26/05/2026)
+
+### Objectif
+Transformer le texte brut (Phase 1) en `ProfilCandidat` structuré : nom, email,
+téléphone, lieu, compétences, formations, expériences et langues.
+
+### Fichiers créés
+| Fichier | Rôle |
+|---------|------|
+| `src/nlp_ner/profil.py` | Dataclasses `ProfilCandidat`, `Experience`, `Formation` + sérialisation JSON |
+| `src/nlp_ner/parser.py` | `extraire_entites()` — pipeline hybride SpaCy + regex + sections |
+| `tests/nlp_ner/test_parser.py` | 33 tests unitaires (7 classes) |
+| `scripts/demo_phase2.py` | Chaîne Phase 1 → Phase 2, sortie JSON + tableau terminal |
+
+### Résultats sur les 6 CV
+| CV | Nom extrait | Compétences | Expériences | Formations | Langues |
+|----|-------------|-------------|-------------|------------|---------|
+| CV1 Carlos Garcia | Carlos Garcia ✔ | 18 | 3 | 2 | 3 |
+| CV2 Carlos Garcia 2 col. | Carlos Garcia ✔ | 15 | **0** ⚠ | 2 | 3 |
+| CV3 Alice Dupont | Alice Dupont Data En. ⚠ | 11 | 2 | 2 | 2 |
+| CV4 Bob Martin | Bob Martin Developpe. ⚠ | 11 | 2 | 1 | 2 |
+| CV5 Fatima Benali | Fatima Benali Data E. ⚠ | 11 | **0** ⚠ | 2 | 3 |
+| CV6 Thomas Bernard | Thomas Bernard Data.. ⚠ | 16 | 2 | 1 | 3 |
+
+### Décisions techniques
+- **Stratégie hybride** : SpaCy uniquement pour les entités `PER` (noms de personnes) sur l'en-tête ; regex pour tout le reste (plus robuste et plus rapide sur des structures semi-structurées).
+- **Découpage par sections majuscules** : les CV fictifs utilisent `EXPERIENCE PROFESSIONNELLE`, `FORMATION`, `LANGUES`, etc. Le découpage par regex sur ces marqueurs est plus fiable que le NER pour identifier les blocs.
+- **`_parser_date_mois_annee()`** : couvre 24 formes de mois (FR complets, FR abrégés, EN), essentiel pour la Phase 3.
+- **`ProfilCandidat.to_dict()` / `from_dict()`** : cycle aller-retour sans perte, dates converties en ISO 8601 — nécessaire pour la chaîne phase2 → phase3.
+
+### Limites identifiées
+1. **Nom trop long (SpaCy)** : sur les CV dont la 2e ligne contient le titre de poste sur la même ligne ("Alice Dupont Data Engineer — 3 ans d'expérience"), SpaCy tague toute la phrase comme entité `PER`. **Correctif Phase 3** : tronquer le nom au premier token détecté comme intitulé de poste.
+2. **CV2 (2 colonnes) : 0 expériences** : le texte mélangé par pdfplumber place titre et date sur la même ligne sans retour chariot séparateur ; le parser de section ne retrouve pas la structure attendue. **Conséquence mesurée en Phase 5 Test T2** (robustesse au format).
+3. **CV5 (Fatima Benali) : 0 expériences** : l'expérience "Projet Portfolio" a une date (`Janvier 2023 – Aujourd'hui`) sur la même ligne que le titre ; aucune ligne précédente à analyser comme titre de poste. Le parser remonte la ligne `i-1` qui est vide. **Correctif possible** : analyser aussi le texte avant l'intervalle sur la ligne courante (déjà implémenté mais les CV multi-lignes inversent l'ordre).
 
 ---
 
