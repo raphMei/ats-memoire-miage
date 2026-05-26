@@ -1,0 +1,44 @@
+TITRE : Data Engineer — CDI — Paris
+
+ENTREPRISE : FinTech Analytics SAS
+LIEU : Paris 9e (télétravail partiel 2j/semaine)
+CONTRAT : CDI — Cadre
+SALAIRE : 50 000 – 65 000 € brut annuel selon expérience
+
+CONTEXTE
+Rejoignez l'équipe Data (8 personnes) d'une fintech en forte croissance.
+Vous concevez et maintenez les pipelines de données qui alimentent nos modèles
+de scoring crédit et nos tableaux de bord décisionnels.
+
+MISSIONS PRINCIPALES
+- Concevoir, développer et maintenir des pipelines de données batch et streaming
+- Gérer et optimiser les bases de données PostgreSQL et les entrepôts de données
+- Contribuer à la migration de l'infrastructure on-premise vers AWS (S3, Glue, Redshift)
+- Mettre en place des tests de qualité des données avec des outils comme dbt ou Great Expectations
+- Collaborer avec les data scientists pour exposer les données aux modèles ML
+- Participer aux astreintes de supervision (rotation mensuelle)
+
+COMPÉTENCES REQUISES (indispensables)
+- Python (3 ans minimum)
+- SQL (PostgreSQL ou équivalent)
+- Apache Spark ou technologie de traitement distribué équivalente
+- AWS (S3, Glue ou équivalent cloud)
+- Git, CI/CD
+
+COMPÉTENCES APPRÉCIÉES (bonus)
+- dbt, Airflow, Kafka
+- Docker, Kubernetes
+- Snowflake, Redshift
+- Expérience en environnement Agile / Scrum
+
+PROFIL RECHERCHÉ
+- Bac+5 en informatique, mathématiques ou école d'ingénieurs (ou expérience équivalente)
+- 3 à 7 ans d'expérience en data engineering ou poste similaire
+- Rigueur, autonomie, sens du travail en équipe
+- Anglais professionnel requis (échanges avec équipes internationales)
+
+PROCESSUS DE RECRUTEMENT
+1. Entretien RH (30 min, visio)
+2. Test technique à domicile (3h)
+3. Entretien technique avec le Lead Data Engineer
+4. Entretien avec le CTO
