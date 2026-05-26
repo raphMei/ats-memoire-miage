@@ -5,6 +5,7 @@ Pillow==10.4.0
 
 # ── NLP / NER ────────────────────────────────────────────────────────────────
 spacy==3.7.6
+click>=8.0,<9  # importé par le CLI spaCy (ex. spacy download)
 # Modèle fr_core_news_lg : installer via `python -m spacy download fr_core_news_lg`
 
 # ── Matching ─────────────────────────────────────────────────────────────────
