@@ -1,0 +1,48 @@
+# ── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg
+*.egg-info/
+dist/
+build/
+.eggs/
+.Python
+
+# ── Environnements virtuels ───────────────────────────────────────────────────
+venv/
+.venv/
+env/
+.env/
+
+# ── Outils ───────────────────────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# ── IDE ───────────────────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# ── macOS ─────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── Données sensibles / volumineuses ─────────────────────────────────────────
+data/kaggle/*.csv
+data/kaggle/*.json
+data/cvs/*.pdf
+
+# ── Résultats générés ─────────────────────────────────────────────────────────
+resultats/phase*/
+resultats/figures/*.png
+resultats/figures/*.pdf
+resultats/tableaux/*.csv
+
+# ── Modèles Sentence-BERT (cache HuggingFace) ────────────────────────────────
+.cache/

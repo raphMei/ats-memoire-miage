@@ -1,0 +1,26 @@
+# ── Extraction PDF ──────────────────────────────────────────────────────────
+pdfplumber==0.11.4
+pytesseract==0.3.13
+Pillow==10.4.0
+
+# ── NLP / NER ────────────────────────────────────────────────────────────────
+spacy==3.7.6
+# Modèle fr_core_news_lg : installer via `python -m spacy download fr_core_news_lg`
+
+# ── Matching ─────────────────────────────────────────────────────────────────
+scikit-learn==1.5.2
+rank-bm25==0.2.2
+sentence-transformers==3.3.1
+
+# ── Data / Visualisation ─────────────────────────────────────────────────────
+pandas==2.2.3
+matplotlib==3.9.4
+numpy==1.26.4
+
+# ── Tests ────────────────────────────────────────────────────────────────────
+pytest==8.3.4
+pytest-cov==6.0.0
+
+# ── Utilitaires ──────────────────────────────────────────────────────────────
+python-docx==1.1.2
+fpdf2==2.8.1
