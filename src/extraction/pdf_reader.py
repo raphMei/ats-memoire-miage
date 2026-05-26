@@ -10,7 +10,7 @@ import logging
 from pathlib import Path
 
 import pdfplumber
-from pdfplumber.utils.exceptions import PdfminerException
+from pdfminer.psparser import PSException
 from PIL import Image
 
 from config import OCR_DPI, OCR_LANGUES, SEUIL_CHARS_PAGE_NATIVE
@@ -126,7 +126,7 @@ def extraire_texte(chemin_cv: Path) -> str:
             )
             return resultat
 
-    except PdfminerException as exc:
+    except PSException as exc:
         raise ErreurExtraction(f"PDF corrompu ou invalide ({chemin_cv.name}) : {exc}") from exc
     except Exception as exc:
         # Ne pas masquer les erreurs déjà typées (FileNotFoundError, ErreurExtraction)
