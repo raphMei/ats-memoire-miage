@@ -118,6 +118,19 @@ _RE_LANGUE = re.compile(
     rf"chinois|japonais|néerlandais|neerlandais|russe)\s*[:\-]\s*({_NIVEAUX_LANGUE}(?:\s*\([^)]+\))?)",
     re.IGNORECASE,
 )
+# Langue seule sur sa propre ligne (sans niveau précisé, ex. CV en liste simple)
+_RE_LANGUE_SEULE = re.compile(
+    r"^(anglais|français|francais|espagnol|allemand|italien|arabe|portugais|"
+    r"chinois|japonais|néerlandais|neerlandais|russe|hébreu|hebreu|hindi|coréen|coreen)\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+
+# Patterns d'années hors parenthèses pour les CV à format non standard
+_RE_ANNEE_DEPUIS  = re.compile(r"(?:depuis)\s+(\d{4})\s*(.*)", re.IGNORECASE)
+_RE_ANNEE_INTERVALLE_FIN = re.compile(
+    r"de\s+\d{4}\s+[àa]\s+(\d{4})\s*(.*)", re.IGNORECASE
+)
+_RE_ANNEE_BARE = re.compile(r"\b(20\d{2}|199\d)\b")
 
 # Marqueurs de sections (utilisés pour découper le CV en blocs)
 _MARQUEURS_SECTIONS = re.compile(
@@ -245,6 +258,11 @@ def _decouper_sections(texte: str) -> dict[str, str]:
 def _extraire_langues(texte: str) -> dict[str, str]:
     """Extrait les langues et leurs niveaux depuis le texte.
 
+    Deux stratégies combinées :
+    1. Regex principale : "langue : niveau" (format avec niveau CECRL explicite).
+    2. Regex secondaire : langue seule sur sa propre ligne (niveau non précisé,
+       fréquent dans les CV à liste simple sans indication CECRL).
+
     Args:
         texte: Texte de la section langues (ou texte complet).
 
@@ -252,12 +270,20 @@ def _extraire_langues(texte: str) -> dict[str, str]:
         Dictionnaire {langue_normalisée: niveau}.
     """
     langues: dict[str, str] = {}
+    # Stratégie 1 : format "langue : niveau"
     for m in _RE_LANGUE.finditer(texte):
         langue = m.group(1).lower().replace("français", "francais")
         niveau = m.group(2).strip()
-        # Nettoyage des parenthèses "C2 (courant)"
         niveau = re.sub(r"\s*\(.*?\)", "", niveau).strip()
         langues[langue] = niveau
+
+    # Stratégie 2 : langue seule sur sa propre ligne (niveau inconnu → "—")
+    # N'écrase pas une langue déjà trouvée avec son niveau via la stratégie 1.
+    for m in _RE_LANGUE_SEULE.finditer(texte):
+        langue = m.group(1).lower().replace("français", "francais")
+        if langue not in langues:
+            langues[langue] = "—"
+
     return langues
 
 
@@ -414,45 +440,116 @@ def _parser_ligne_poste(ligne: str) -> tuple[str, str, str]:
 def _extraire_formations(texte_section: str) -> list[Formation]:
     """Parse le bloc de formations et diplômes.
 
-    Repère les lignes contenant des mots-clés de diplôme ou une année seule
-    entre parenthèses.
+    Trois formats d'années acceptés :
+    1. Parenthèses  : "Master 2 — Paris-Saclay (2016)"
+    2. Depuis       : "Licence MIASHS\\nDepuis 2021 Université Paris Cité"
+    3. De…à         : "Baccalauréat\\nDe 2019 à 2020 Lycée Hatorah"
+
+    Quand l'année n'est pas sur la ligne du diplôme, la fonction cherche dans
+    les 4 lignes suivantes (pour les CV multi-colonnes où date et diplôme sont
+    sur des lignes différentes).
 
     Args:
-        texte_section: Contenu de la section "FORMATION".
+        texte_section: Contenu de la section "FORMATION" (ou texte complet en repli).
 
     Returns:
         Liste d'objets Formation.
     """
     formations: list[Formation] = []
-    # Pattern : "Master 2 Informatique — Université Paris-Saclay (2016)"
-    # ou "Bootcamp Data Engineering — DataScientest (6 mois, 2022-2023)"
     _RE_ANNEE_PARENTH = re.compile(r"\((?:[^)]*?,\s*)?(\d{4})(?:-\d{4})?\)")
 
     mots_cles_diplome = re.compile(
-        r"\b(master|licence|bachelor|bts|bts|bac|brevet|dut|but|ing[eé]nieur|"
-        r"doctorat|mba|bootcamp|formation|dipl[oô]me|certificat)\b",
+        r"\b(master|licence|bachelor|bts|bac|brevet|dut|but|ing[eé]nieur|"
+        r"doctorat|mba|bootcamp|formation|dipl[oô]me|certificat|baccalaur[eé]at)\b",
+        re.IGNORECASE,
+    )
+    # Marqueurs à ignorer dans la valeur "établissement" extraite d'une ligne adjacente
+    _RE_NETTOYER_ETAB = re.compile(
+        r"^(?:compétences?|projets?|formation|publications?|langues?)\s+",
         re.IGNORECASE,
     )
 
-    for ligne in texte_section.splitlines():
-        ligne = ligne.strip()
+    lignes = texte_section.splitlines()
+    n = len(lignes)
+    i = 0
+
+    while i < n:
+        ligne = lignes[i].strip()
         if not ligne:
-            continue
-        if not (mots_cles_diplome.search(ligne) or _RE_ANNEE_PARENTH.search(ligne)):
+            i += 1
             continue
 
-        # Extraction de l'année
-        m_annee = _RE_ANNEE_PARENTH.search(ligne)
-        annee = int(m_annee.group(1)) if m_annee else None
-        # Suppression de la partie "(…)" pour le split
-        ligne_propre = _RE_ANNEE_PARENTH.sub("", ligne).strip()
+        m_kw = mots_cles_diplome.search(ligne)
+        m_annee_par = _RE_ANNEE_PARENTH.search(ligne)
 
-        # Séparation intitulé — établissement
+        # Passer les lignes sans mot-clé de diplôme ET sans année en parenthèses
+        if not m_kw and not m_annee_par:
+            i += 1
+            continue
+
+        # ── Année dans la ligne courante (parenthèses) ────────────────────────
+        annee: Optional[int] = int(m_annee_par.group(1)) if m_annee_par else None
+        ligne_propre = _RE_ANNEE_PARENTH.sub("", ligne).strip() if m_annee_par else ligne
+
+        # Partir du mot-clé de diplôme pour ignorer les icônes/infos de gauche
+        if m_kw:
+            idx = ligne_propre.find(mots_cles_diplome.search(ligne_propre).group() if mots_cles_diplome.search(ligne_propre) else "")
+            if idx > 0:
+                ligne_propre = ligne_propre[idx:].strip()
+
+        # Nettoyage des annotations de rang ("- 3ᵉ année", "- 2nd year")
+        ligne_propre = re.sub(r"\s*-\s*\d[eèème°ᵉ]+\s*ann[eé]e.*$", "", ligne_propre, flags=re.IGNORECASE).strip()
+
+        etablissement = ""
+
+        # ── Recherche de l'année dans les lignes adjacentes (si non trouvée) ──
+        if annee is None:
+            for j in range(i + 1, min(i + 5, n)):
+                ligne_adj = lignes[j].strip()
+                if not ligne_adj:
+                    continue
+
+                # Format "Depuis 2021 Université Paris Cité"
+                m_dep = _RE_ANNEE_DEPUIS.search(ligne_adj)
+                if m_dep:
+                    annee = int(m_dep.group(1))
+                    etab_brut = m_dep.group(2).strip()
+                    etablissement = _RE_NETTOYER_ETAB.sub("", etab_brut).strip()
+                    break
+
+                # Format "De 2019 à 2020 Lycée Hatorah"
+                m_int = _RE_ANNEE_INTERVALLE_FIN.search(ligne_adj)
+                if m_int:
+                    annee = int(m_int.group(1))
+                    # group(2) capture le texte APRÈS la plage de dates (institution)
+                    # avant capture le texte AVANT (peut contenir un marqueur de section)
+                    apres = m_int.group(2).strip()
+                    avant = ligne_adj[:m_int.start()].strip()
+                    etab_brut = apres if apres else avant
+                    etablissement = _RE_NETTOYER_ETAB.sub("", etab_brut).strip()
+                    break
+
+                # Année seule en début ou fin de ligne (évite les lignes de description)
+                m_bare = _RE_ANNEE_BARE.search(ligne_adj)
+                if m_bare:
+                    # Filtre : ignorer les lignes longues (descriptions de poste/projet)
+                    if len(ligne_adj) < 60 and not ligne_adj.startswith("•"):
+                        annee = int(m_bare.group(1))
+                        break
+
+        # ── Séparation intitulé — établissement ──────────────────────────────
         parties = _RE_SEPARATEUR_POSTE.split(ligne_propre, maxsplit=1)
         intitule = parties[0].strip()
-        etablissement = parties[1].strip() if len(parties) > 1 else ""
+        if len(parties) > 1 and not etablissement:
+            etablissement = parties[1].strip()
 
-        formations.append(Formation(intitule=intitule, etablissement=etablissement, annee_fin=annee))
+        if intitule and mots_cles_diplome.search(intitule):
+            formations.append(Formation(
+                intitule=intitule,
+                etablissement=etablissement,
+                annee_fin=annee,
+            ))
+        i += 1
 
     return formations
 
@@ -499,7 +596,12 @@ def extraire_entites(texte: str, source_fichier: str = "") -> ProfilCandidat:
 
     # ── 6. Formations ─────────────────────────────────────────────────────────
     texte_form = sections.get("formation", "")
-    formations = _extraire_formations(texte_form) if texte_form else []
+    if not texte_form:
+        # Repli : aucune section "FORMATION" détectée (CV avec en-tête non standard
+        # ou mise en page 2 colonnes où le marqueur de section est sur la même ligne
+        # qu'un autre élément). On cherche dans le texte complet.
+        texte_form = texte
+    formations = _extraire_formations(texte_form)
 
     # ── 7. Langues ────────────────────────────────────────────────────────────
     # On cherche dans la section langues ET dans tout le texte (filets de sécurité)

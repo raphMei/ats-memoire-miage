@@ -108,11 +108,12 @@ def normaliser_nom(nom: str) -> str:
     if not nom:
         return ""
 
-    # Mots-clés déclenchant la troncature (intitulés de postes courants)
+    # Mots-clés déclenchant la troncature (intitulés de postes et formules de recherche)
     _MOTS_POSTE = re.compile(
         r"\b(data|engineer|ingénieur|ingenieur|développeur|developpeur|analyste|"
         r"analyst|senior|junior|manager|chef|directeur|consultant|architecte|"
-        r"devops|scientist|developer|backend|frontend|full.?stack)\b",
+        r"devops|scientist|developer|backend|frontend|full.?stack|"
+        r"recherche|alternance|stage|stagiaire|alternant)\b",
         re.IGNORECASE,
     )
 
