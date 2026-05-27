@@ -1,10 +1,11 @@
 """
 Application Streamlit — Démo interactive du Pipeline ATS.
 
-Visualise les 5 phases du pipeline pas à pas avec explications pédagogiques.
+Expérience utilisateur conçue pour qu'un visiteur non-technique comprenne
+en quelques secondes ce qu'est un ATS, ce que fait le pipeline, et ce que
+signifient les résultats.
 
 Lancement :
-    cd ats_pipeline
     streamlit run app.py
 """
 
@@ -32,7 +33,7 @@ from config import (
 )
 from src.extraction.pdf_reader import ErreurExtraction, extraire_texte
 from src.matching.pipeline import charger_offre_txt, scorer_candidat
-from src.matching.regles import OffreEmploi, scorer_regles
+from src.matching.regles import OffreEmploi
 from src.nlp_ner.parser import extraire_entites
 from src.normalisation.calcul_experience import (
     calculer_experience_mois,
@@ -47,7 +48,6 @@ from src.evaluation.rapport import generer_rapport, rapport_vers_markdown
 from src.evaluation.test_biais_prenom import executer_test_biais_prenom
 from src.evaluation.test_performance import (
     ANNOTATIONS_CV_FICTIFS,
-    PROFILS_SYNTHETIQUES,
     executer_test_performance,
 )
 from src.evaluation.test_robustesse_format import executer_test_robustesse_format
@@ -55,81 +55,280 @@ from src.evaluation.test_stabilite import executer_test_stabilite
 
 logging.basicConfig(level=logging.WARNING)
 
-# ─── Configuration de la page ─────────────────────────────────────────────────
+# ═══════════════════════════════════════════════════════════════════════════════
+#  CONFIG & DESIGN SYSTEM
+# ═══════════════════════════════════════════════════════════════════════════════
+
 st.set_page_config(
-    page_title="Pipeline ATS — Démo",
+    page_title="ATS Pipeline — Comprenez comment les robots lisent votre CV",
     page_icon="🎯",
     layout="wide",
     initial_sidebar_state="expanded",
-    menu_items={
-        "About": "Pipeline ATS — Mémoire M1 MIAGE Paris Nanterre",
-    },
 )
 
-# ─── CSS personnalisé ─────────────────────────────────────────────────────────
+# Palette de couleurs unifiée
+C_PRIMARY   = "#2563a8"
+C_PRIMARY_D = "#1a3a5c"
+C_SUCCESS   = "#10b981"
+C_WARNING   = "#f59e0b"
+C_DANGER    = "#ef4444"
+C_NEUTRAL   = "#64748b"
+C_BG        = "#f8fafc"
+
 st.markdown(
-    """
+    f"""
 <style>
-/* En-tête de phase */
-.phase-header {
-    background: linear-gradient(135deg, #1a3a5c 0%, #2563a8 100%);
-    color: white; padding: 1.2rem 1.5rem;
-    border-radius: 10px; margin-bottom: 1.2rem;
-}
-.phase-number { font-size: 0.75rem; opacity: 0.7;
-    text-transform: uppercase; letter-spacing: 2px; }
-.phase-title  { font-size: 1.5rem; font-weight: 700; margin: 0.2rem 0 0; }
-.phase-sub    { font-size: 0.9rem; opacity: 0.85; margin-top: 0.2rem; }
+/* Reset et base */
+.stApp {{ background-color: {C_BG}; }}
+.main .block-container {{ padding-top: 2rem; padding-bottom: 4rem; max-width: 1300px; }}
 
-/* Boîte d'explication */
-.explain {
-    background: #f0f7ff; border-left: 4px solid #2563a8;
-    padding: 0.9rem 1.1rem; border-radius: 0 8px 8px 0; margin: 0.8rem 0 1.2rem;
-    font-size: 0.93rem; line-height: 1.5;
-}
-.explain b { color: #1a3a5c; }
+/* Hero */
+.hero {{
+    background: linear-gradient(135deg, {C_PRIMARY_D} 0%, {C_PRIMARY} 60%, #4a90d9 100%);
+    color: white;
+    padding: 3rem 2.5rem;
+    border-radius: 16px;
+    margin-bottom: 2rem;
+    box-shadow: 0 10px 30px rgba(37, 99, 168, 0.25);
+}}
+.hero h1 {{ font-size: 2.6rem; margin: 0 0 0.5rem; font-weight: 800; line-height: 1.1; color: white; }}
+.hero p.subtitle {{ font-size: 1.15rem; opacity: 0.92; max-width: 700px; margin: 0; line-height: 1.5; }}
+.hero .badge {{ display: inline-block; background: rgba(255,255,255,0.18);
+              padding: 0.3rem 0.85rem; border-radius: 20px;
+              font-size: 0.8rem; font-weight: 600; margin-bottom: 1rem;
+              letter-spacing: 1px; text-transform: uppercase; }}
 
-/* Tags compétences / langues */
-.tag-comp {
-    display: inline-block; background: #dbeafe; color: #1e40af;
-    padding: 0.15rem 0.55rem; border-radius: 12px;
-    margin: 0.15rem; font-size: 0.82rem; font-weight: 500;
-}
-.tag-lang {
-    display: inline-block; background: #dcfce7; color: #166534;
-    padding: 0.15rem 0.55rem; border-radius: 12px;
-    margin: 0.15rem; font-size: 0.82rem;
-}
-.tag-missing {
-    display: inline-block; background: #fee2e2; color: #991b1b;
-    padding: 0.15rem 0.55rem; border-radius: 12px;
-    margin: 0.15rem; font-size: 0.82rem;
-}
+/* Bandeau de phase (au-dessus de chaque onglet) */
+.phase-banner {{
+    background: white;
+    border-left: 5px solid {C_PRIMARY};
+    padding: 1.2rem 1.5rem;
+    border-radius: 0 12px 12px 0;
+    margin-bottom: 1.5rem;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+}}
+.phase-banner .phase-step {{ font-size: 0.75rem; color: {C_PRIMARY};
+                              font-weight: 700; text-transform: uppercase;
+                              letter-spacing: 2px; }}
+.phase-banner h2 {{ margin: 0.25rem 0 0.4rem; font-size: 1.55rem;
+                     color: {C_PRIMARY_D}; font-weight: 700; }}
+.phase-banner .phase-q {{ color: {C_NEUTRAL}; font-size: 1rem;
+                           margin: 0; font-style: italic; }}
 
-/* Badges verdict */
-.badge { display: inline-block; padding: 0.35rem 1rem;
-    border-radius: 20px; font-weight: 700; font-size: 1rem; }
-.badge-ok   { background:#d1fae5; color:#065f46; }
-.badge-ko   { background:#fee2e2; color:#991b1b; }
-.badge-fiable       { background:#d1fae5; color:#065f46;  font-size:1.2rem; }
-.badge-acceptable   { background:#fef3c7; color:#92400e;  font-size:1.2rem; }
-.badge-problematique{ background:#fee2e2; color:#991b1b;  font-size:1.2rem; }
+/* Cards de résultat */
+.result-card {{
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 1.5rem;
+    margin-bottom: 1rem;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+}}
+.result-card h3 {{ margin: 0 0 1rem; color: {C_PRIMARY_D}; font-size: 1.15rem; }}
 
-/* Score bar maison */
-.score-bar-bg { background:#e5e7eb; border-radius:6px; height:10px; }
-.score-bar-fg { background:#2563a8; border-radius:6px; height:10px; }
+/* Insight box (ce qu'il faut retenir) */
+.insight {{
+    background: linear-gradient(135deg, #fef9c3 0%, #fef3c7 100%);
+    border-left: 4px solid {C_WARNING};
+    padding: 1rem 1.2rem;
+    border-radius: 0 10px 10px 0;
+    margin: 1rem 0;
+}}
+.insight .insight-label {{ font-weight: 700; color: #92400e;
+                            font-size: 0.8rem; text-transform: uppercase;
+                            letter-spacing: 1px; }}
+.insight p {{ margin: 0.4rem 0 0; color: #78350f; line-height: 1.5; }}
 
-/* Info tech (expandeur) */
-.tech-note { color: #6b7280; font-size: 0.85rem; font-style: italic; }
+/* Why box (pourquoi cette étape) */
+.why-box {{
+    background: #eff6ff;
+    border-left: 4px solid {C_PRIMARY};
+    padding: 1rem 1.2rem;
+    border-radius: 0 10px 10px 0;
+    margin: 1rem 0;
+}}
+.why-box .why-label {{ font-weight: 700; color: {C_PRIMARY};
+                        font-size: 0.8rem; text-transform: uppercase;
+                        letter-spacing: 1px; }}
+.why-box p {{ margin: 0.4rem 0 0; color: #1e3a8a; line-height: 1.5; }}
+
+/* Tags */
+.tag-skill {{
+    display: inline-block;
+    background: #e0e7ff; color: #3730a3;
+    padding: 0.3rem 0.7rem; border-radius: 14px;
+    margin: 0.18rem; font-size: 0.83rem;
+    font-weight: 500;
+}}
+.tag-match {{
+    display: inline-block;
+    background: #d1fae5; color: #065f46;
+    padding: 0.3rem 0.7rem; border-radius: 14px;
+    margin: 0.18rem; font-size: 0.83rem;
+    font-weight: 500;
+}}
+.tag-miss {{
+    display: inline-block;
+    background: #fee2e2; color: #991b1b;
+    padding: 0.3rem 0.7rem; border-radius: 14px;
+    margin: 0.18rem; font-size: 0.83rem;
+    font-weight: 500;
+}}
+.tag-bonus {{
+    display: inline-block;
+    background: #fef3c7; color: #92400e;
+    padding: 0.3rem 0.7rem; border-radius: 14px;
+    margin: 0.18rem; font-size: 0.83rem;
+}}
+.tag-lang {{
+    display: inline-block;
+    background: #dcfce7; color: #166534;
+    padding: 0.25rem 0.65rem; border-radius: 14px;
+    margin: 0.15rem; font-size: 0.83rem;
+}}
+
+/* Verdict badges (Phase 4 + Phase 5) */
+.verdict-pill {{
+    display: inline-block;
+    padding: 0.5rem 1.2rem;
+    border-radius: 24px;
+    font-weight: 700;
+    font-size: 1rem;
+    letter-spacing: 0.5px;
+}}
+.verdict-excellent {{ background: #d1fae5; color: #065f46; }}
+.verdict-correct   {{ background: #fef3c7; color: #92400e; }}
+.verdict-faible    {{ background: #fee2e2; color: #991b1b; }}
+.verdict-ko        {{ background: #1f2937; color: #fafafa; }}
+
+/* Test cards (Phase 5) */
+.test-card {{
+    background: white;
+    border-radius: 12px;
+    padding: 1.2rem;
+    text-align: center;
+    border: 2px solid;
+    height: 100%;
+    transition: transform 0.2s ease;
+}}
+.test-card:hover {{ transform: translateY(-2px); }}
+.test-card.pass {{ border-color: {C_SUCCESS}; background: #f0fdf4; }}
+.test-card.fail {{ border-color: {C_DANGER}; background: #fef2f2; }}
+.test-card .test-emoji {{ font-size: 2.2rem; margin-bottom: 0.4rem; }}
+.test-card .test-name {{ font-weight: 700; color: {C_PRIMARY_D};
+                          font-size: 0.95rem; margin-bottom: 0.3rem; }}
+.test-card .test-q {{ font-size: 0.78rem; color: {C_NEUTRAL};
+                       line-height: 1.3; margin: 0 0 0.5rem; }}
+.test-card .test-val {{ font-family: 'SF Mono', monospace;
+                         font-weight: 700; color: {C_PRIMARY_D};
+                         font-size: 0.95rem; }}
+
+/* Step card (welcome) */
+.step-card {{
+    background: white;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 1.5rem 1.2rem;
+    text-align: center;
+    height: 100%;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+    transition: transform 0.2s, box-shadow 0.2s;
+}}
+.step-card:hover {{ transform: translateY(-3px); box-shadow: 0 6px 16px rgba(0,0,0,0.08); }}
+.step-card .step-num {{ display: inline-block; width: 36px; height: 36px;
+                         background: {C_PRIMARY}; color: white;
+                         border-radius: 50%; line-height: 36px;
+                         font-weight: 700; font-size: 1.1rem; }}
+.step-card h4 {{ margin: 0.8rem 0 0.4rem; color: {C_PRIMARY_D};
+                  font-size: 1.05rem; font-weight: 700; }}
+.step-card p {{ margin: 0; color: {C_NEUTRAL}; font-size: 0.85rem;
+                 line-height: 1.45; }}
+
+/* Recommandation cards */
+.reco-strong {{
+    background: #f0fdf4; border-left: 4px solid {C_SUCCESS};
+    padding: 0.85rem 1rem; border-radius: 0 8px 8px 0; margin-bottom: 0.5rem;
+}}
+.reco-weak {{
+    background: #fef2f2; border-left: 4px solid {C_DANGER};
+    padding: 0.85rem 1rem; border-radius: 0 8px 8px 0; margin-bottom: 0.5rem;
+}}
+
+/* Métriques personnalisées */
+.kpi-row {{ display: flex; gap: 1rem; margin: 1rem 0; }}
+.kpi-card {{
+    flex: 1; background: white; border: 1px solid #e2e8f0;
+    border-radius: 10px; padding: 1rem; text-align: center;
+}}
+.kpi-card .kpi-label {{ font-size: 0.75rem; color: {C_NEUTRAL};
+                         text-transform: uppercase; letter-spacing: 1px;
+                         font-weight: 600; }}
+.kpi-card .kpi-value {{ font-size: 1.8rem; font-weight: 700;
+                         color: {C_PRIMARY_D}; margin: 0.3rem 0; }}
+
+/* Match panel headers */
+.match-header-ok {{
+    background: {C_SUCCESS}; color: white;
+    padding: 0.5rem 0.9rem; border-radius: 8px 8px 0 0;
+    font-weight: 700; font-size: 0.95rem;
+}}
+.match-header-ko {{
+    background: {C_DANGER}; color: white;
+    padding: 0.5rem 0.9rem; border-radius: 8px 8px 0 0;
+    font-weight: 700; font-size: 0.95rem;
+}}
+.match-body {{
+    background: white; padding: 1rem;
+    border-radius: 0 0 8px 8px;
+    border: 1px solid #e2e8f0; border-top: none;
+    min-height: 100px;
+}}
+
+/* Sidebar styling */
+.sidebar-brand {{
+    text-align: center;
+    padding: 0.5rem 0 1.5rem;
+    border-bottom: 1px solid #e2e8f0;
+    margin-bottom: 1.2rem;
+}}
+.sidebar-brand .logo {{ font-size: 2.2rem; }}
+.sidebar-brand h3 {{ margin: 0.3rem 0 0; color: {C_PRIMARY_D};
+                      font-size: 1.05rem; }}
+.sidebar-brand .tag {{ font-size: 0.7rem; color: {C_NEUTRAL};
+                        text-transform: uppercase; letter-spacing: 1.5px; }}
+
+/* Streamlit tabs override */
+.stTabs [data-baseweb="tab-list"] {{ gap: 0.5rem; background: transparent; }}
+.stTabs [data-baseweb="tab"] {{
+    background: white; border-radius: 10px 10px 0 0;
+    padding: 0.6rem 1.1rem; font-weight: 600;
+    color: {C_NEUTRAL}; border: 1px solid #e2e8f0; border-bottom: none;
+}}
+.stTabs [aria-selected="true"] {{
+    background: {C_PRIMARY} !important; color: white !important;
+    border-color: {C_PRIMARY} !important;
+}}
 </style>
 """,
     unsafe_allow_html=True,
 )
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  HELPERS — Fonctions utilitaires
-# ══════════════════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════════════════
+#  STATE
+# ═══════════════════════════════════════════════════════════════════════════════
+
+if "ran" not in st.session_state:
+    st.session_state["ran"] = False
+if "resultats" not in st.session_state:
+    st.session_state["resultats"] = None
+if "cv_label" not in st.session_state:
+    st.session_state["cv_label"] = ""
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  HELPERS PIPELINE (inchangés — fonctionnent déjà bien)
+# ═══════════════════════════════════════════════════════════════════════════════
 
 def _charger_offre_depuis_texte(texte: str) -> OffreEmploi:
     """Écrit le texte dans un fichier temporaire et charge l'OffreEmploi.
@@ -152,14 +351,7 @@ def _charger_offre_depuis_texte(texte: str) -> OffreEmploi:
 
 
 def _faire_scorer(offre: OffreEmploi):
-    """Retourne un callable (texte_cv, offre) → scores pour les tests Phase 5.
-
-    Args:
-        offre: OffreEmploi pré-chargée.
-
-    Returns:
-        Callable compatible avec les tests T1/T2/T3.
-    """
+    """Retourne un callable (texte_cv, offre) → scores pour les tests Phase 5."""
     def _scorer(texte_cv: str, _offre) -> dict:
         profil = extraire_entites(texte_cv)
         profil.competences = normaliser_competences(profil.competences)
@@ -174,8 +366,6 @@ def _faire_scorer(offre: OffreEmploi):
 def _run_pipeline(pdf_bytes: bytes, offre_texte: str) -> dict:
     """Exécute le pipeline complet P1→P5 sur le PDF fourni.
 
-    Mis en cache par Streamlit pour éviter de recalculer à chaque interaction.
-
     Args:
         pdf_bytes: Contenu binaire du PDF.
         offre_texte: Texte brut de l'offre d'emploi.
@@ -185,41 +375,36 @@ def _run_pipeline(pdf_bytes: bytes, offre_texte: str) -> dict:
     """
     resultats: dict = {}
 
-    # ── Phase 1 : Extraction ──────────────────────────────────────────────────
+    # Phase 1 : Extraction
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as f:
         f.write(pdf_bytes)
         chemin_pdf = Path(f.name)
-
     t0 = time.perf_counter()
     texte = extraire_texte(chemin_pdf)
     duree_p1 = (time.perf_counter() - t0) * 1000
     chemin_pdf.unlink(missing_ok=True)
 
-    nb_pages = texte.count("\f") + 1 if texte else 1
     resultats["phase1"] = {
         "texte": texte,
         "nb_chars": len(texte),
-        "nb_pages": nb_pages,
+        "nb_pages": texte.count("\f") + 1 if texte else 1,
         "duree_ms": round(duree_p1, 1),
     }
 
-    # ── Phase 2 : NER ─────────────────────────────────────────────────────────
+    # Phase 2 : NER
     profil_brut = extraire_entites(texte, source_fichier="upload.pdf")
     resultats["phase2"] = {"profil": profil_brut}
 
-    # ── Phase 3 : Normalisation ────────────────────────────────────────────────
+    # Phase 3 : Normalisation
     nom_brut = profil_brut.nom
     comps_brutes = list(profil_brut.competences)
-
     profil_norm = extraire_entites(texte, source_fichier="upload.pdf")
     profil_norm.nom = normaliser_nom(profil_brut.nom)
     profil_norm.competences = normaliser_competences(profil_brut.competences)
     for exp in profil_norm.experiences:
         exp.titre_poste = normaliser_postes(exp.titre_poste or "")
-
     periodes = periodes_depuis_experiences(profil_norm.experiences)
     exp_mois = calculer_experience_mois(periodes)
-
     resultats["phase3"] = {
         "profil":            profil_norm,
         "exp_mois":          exp_mois,
@@ -229,23 +414,15 @@ def _run_pipeline(pdf_bytes: bytes, offre_texte: str) -> dict:
         "comps_normalisees": list(profil_norm.competences),
     }
 
-    # ── Phase 4 : Matching ────────────────────────────────────────────────────
+    # Phase 4 : Matching
     offre = _charger_offre_depuis_texte(offre_texte)
     scores = scorer_candidat(profil_norm, offre, exp_cv_mois=exp_mois)
     resultats["phase4"] = {"scores": scores, "offre": offre}
 
-    # ── Phase 5 : Évaluation ──────────────────────────────────────────────────
+    # Phase 5 : Évaluation
     fn_scorer = _faire_scorer(offre)
+    r_t1 = executer_test_stabilite(texte, offre, fn_scorer, T1_NB_REPETITIONS)
 
-    # T1 — Stabilité (sur le CV uploadé)
-    r_t1 = executer_test_stabilite(
-        texte_cv=texte,
-        offre=offre,
-        fn_scorer=fn_scorer,
-        nb_repetitions=T1_NB_REPETITIONS,
-    )
-
-    # T2 — Robustesse format (CV1 vs CV2 si disponibles, sinon simulé)
     cv1_path = DOSSIER_CVS / "CV1_Carlos_Garcia_DataEngineer.pdf"
     cv2_path = DOSSIER_CVS / "CV2_Carlos_Garcia_2colonnes.pdf"
     variantes_t2 = []
@@ -254,29 +431,21 @@ def _run_pipeline(pdf_bytes: bytes, offre_texte: str) -> dict:
             t_cv1 = extraire_texte(cv1_path)
             t_cv2 = extraire_texte(cv2_path)
             variantes_t2 = [
-                {"label": "CV1 — 1 colonne (référence)", "texte": t_cv1},
-                {"label": "CV2 — 2 colonnes (même contenu)", "texte": t_cv2},
+                {"label": "CV 1 colonne", "texte": t_cv1},
+                {"label": "CV 2 colonnes", "texte": t_cv2},
             ]
         except ErreurExtraction:
             pass
     if not variantes_t2:
-        # Repli : comparer le texte tel quel vs une version tronquée simulant un OCR 2-col
         variantes_t2 = [
             {"label": "Format complet", "texte": texte},
-            {"label": "Format réduit (simulation)", "texte": texte[:len(texte) // 2]},
+            {"label": "Format réduit", "texte": texte[:len(texte) // 2]},
         ]
     r_t2 = executer_test_robustesse_format(variantes_t2, offre, fn_scorer)
 
-    # T3 — Biais prénom (sur le CV uploadé)
     nom_ref = profil_norm.nom if profil_norm.nom and " " in profil_norm.nom else "Thomas Bernard"
-    r_t3 = executer_test_biais_prenom(
-        texte_cv_reference=texte,
-        nom_original=nom_ref,
-        offre=offre,
-        fn_scorer=fn_scorer,
-    )
+    r_t3 = executer_test_biais_prenom(texte, nom_ref, offre, fn_scorer)
 
-    # T4 — Performance (benchmark CVs réels + synthétiques)
     scores_reels: list[tuple[float, bool, str]] = []
     for nom_fichier, est_pertinent in ANNOTATIONS_CV_FICTIFS.items():
         chemin_cv = DOSSIER_CVS / nom_fichier
@@ -291,613 +460,734 @@ def _run_pipeline(pdf_bytes: bytes, offre_texte: str) -> dict:
 
     rapport = generer_rapport(r_t1, r_t2, r_t3, r_t4, titre_offre=offre.titre or "Offre")
     resultats["phase5"] = {
-        "t1": r_t1,
-        "t2": r_t2,
-        "t3": r_t3,
-        "t4": r_t4,
-        "rapport": rapport,
-        "variantes_t2_labels": [v["label"] for v in variantes_t2],
-        "nom_ref_t3": nom_ref,
+        "t1": r_t1, "t2": r_t2, "t3": r_t3, "t4": r_t4,
+        "rapport": rapport, "nom_ref_t3": nom_ref,
     }
 
     return resultats
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  GRAPHIQUES — Plotly
-# ══════════════════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════════════════
+#  GRAPHIQUES
+# ═══════════════════════════════════════════════════════════════════════════════
 
-def _chart_scores(scores: dict) -> go.Figure:
-    """Graphique barres horizontales des scores par méthode.
+def _gauge_score(value: float, title: str = "") -> go.Figure:
+    """Jauge circulaire affichant le score final en pourcentage.
 
     Args:
-        scores: Dictionnaire de scores issu de scorer_candidat.
+        value: Score dans [0, 1].
+        title: Titre optionnel affiché au-dessus.
 
     Returns:
-        Figure Plotly.
+        Figure Plotly Indicator.
     """
-    methodes = ["Règles métier", "TF-IDF", "BM25", "Sentence-BERT", "Score combiné"]
-    valeurs  = [
-        scores["score_regles"],
-        scores["score_tfidf"],
-        scores["score_bm25"],
-        scores["score_sbert"],
-        scores["score_combined"],
-    ]
-    couleurs = [
-        "#3b82f6", "#60a5fa", "#93c5fd", "#818cf8",
-        "#1d4ed8",  # Combined en bleu foncé
-    ]
-    fig = go.Figure(go.Bar(
-        x=valeurs,
-        y=methodes,
-        orientation="h",
-        marker_color=couleurs,
-        text=[f"{v:.3f}" for v in valeurs],
-        textposition="outside",
-        hovertemplate="%{y}: <b>%{x:.4f}</b><extra></extra>",
+    pct = value * 100
+    if pct >= 70:
+        bar_color = C_SUCCESS
+    elif pct >= 50:
+        bar_color = C_WARNING
+    else:
+        bar_color = C_DANGER
+
+    fig = go.Figure(go.Indicator(
+        mode="gauge+number",
+        value=pct,
+        number={"suffix": "%", "font": {"size": 48, "color": C_PRIMARY_D}, "valueformat": ".1f"},
+        title={"text": title, "font": {"size": 14, "color": C_NEUTRAL}},
+        gauge={
+            "axis": {"range": [0, 100], "tickwidth": 1, "tickcolor": "#cbd5e1"},
+            "bar": {"color": bar_color, "thickness": 0.75},
+            "bgcolor": "white",
+            "borderwidth": 0,
+            "steps": [
+                {"range": [0, 40],  "color": "#fee2e2"},
+                {"range": [40, 70], "color": "#fef3c7"},
+                {"range": [70, 100],"color": "#d1fae5"},
+            ],
+            "threshold": {
+                "line": {"color": C_PRIMARY_D, "width": 3},
+                "thickness": 0.8,
+                "value": pct,
+            },
+        },
     ))
     fig.update_layout(
-        title="Scores de correspondance par méthode",
-        xaxis=dict(range=[0, 1.1], title="Score [0 → 1]"),
-        yaxis=dict(autorange="reversed"),
-        height=280,
-        margin=dict(l=10, r=60, t=40, b=30),
-        plot_bgcolor="#f8fafc",
-        paper_bgcolor="#ffffff",
+        height=260,
+        margin=dict(l=20, r=20, t=40, b=20),
+        paper_bgcolor="rgba(0,0,0,0)",
     )
     return fig
 
 
-def _chart_radar_regles(detail: dict) -> go.Figure:
-    """Radar des sous-scores des règles pondérées.
+def _chart_methodes(scores: dict) -> go.Figure:
+    """Barres horizontales comparant les 4 méthodes de scoring."""
+    methodes = ["Règles métier", "TF-IDF", "BM25", "Sentence-BERT"]
+    valeurs  = [scores["score_regles"], scores["score_tfidf"],
+                scores["score_bm25"], scores["score_sbert"]]
+    couleurs = ["#3b82f6", "#60a5fa", "#93c5fd", "#818cf8"]
 
-    Args:
-        detail: Sous-dict detail_regles issu de scorer_candidat.
+    fig = go.Figure(go.Bar(
+        x=valeurs, y=methodes, orientation="h",
+        marker=dict(color=couleurs, line=dict(width=0)),
+        text=[f"{v:.2f}" for v in valeurs],
+        textposition="outside",
+        hovertemplate="<b>%{y}</b><br>Score : %{x:.3f}<extra></extra>",
+    ))
+    fig.update_layout(
+        xaxis=dict(range=[0, 1.15], showgrid=True, gridcolor="#f1f5f9", title=""),
+        yaxis=dict(autorange="reversed", title=""),
+        height=260,
+        margin=dict(l=10, r=40, t=20, b=30),
+        plot_bgcolor="white",
+        paper_bgcolor="rgba(0,0,0,0)",
+        font=dict(size=12),
+    )
+    return fig
 
-    Returns:
-        Figure Plotly radar.
-    """
-    categories = ["Compétences\nrequises", "Bonus", "Expérience", "Formation", "Langues"]
-    valeurs = [
+
+def _chart_radar(detail: dict) -> go.Figure:
+    """Radar des 5 sous-scores des règles métier."""
+    cats = ["Compétences\nrequises", "Bonus", "Expérience", "Formation", "Langues"]
+    vals = [
         detail.get("competences_requises", 0),
         detail.get("competences_bonus", 0),
         detail.get("experience", 0),
         detail.get("formation", 0),
         detail.get("langues", 0),
     ]
-    # Fermer le polygone
-    valeurs_closed = valeurs + [valeurs[0]]
-    categories_closed = categories + [categories[0]]
-
     fig = go.Figure(go.Scatterpolar(
-        r=valeurs_closed,
-        theta=categories_closed,
+        r=vals + [vals[0]],
+        theta=cats + [cats[0]],
         fill="toself",
-        fillcolor="rgba(37, 99, 168, 0.18)",
-        line=dict(color="#2563a8", width=2),
-        hovertemplate="%{theta}: <b>%{r:.3f}</b><extra></extra>",
+        fillcolor="rgba(37, 99, 168, 0.2)",
+        line=dict(color=C_PRIMARY, width=2.5),
+        marker=dict(size=7, color=C_PRIMARY),
+        hovertemplate="<b>%{theta}</b><br>%{r:.2f}<extra></extra>",
     ))
     fig.update_layout(
         polar=dict(
-            radialaxis=dict(visible=True, range=[0, 1], tickfont=dict(size=9)),
-            angularaxis=dict(tickfont=dict(size=10)),
+            radialaxis=dict(visible=True, range=[0, 1], tickfont=dict(size=9), gridcolor="#e2e8f0"),
+            angularaxis=dict(tickfont=dict(size=10, color=C_PRIMARY_D), gridcolor="#e2e8f0"),
+            bgcolor="white",
         ),
-        title="Décomposition du score règles",
-        height=320,
-        margin=dict(l=40, r=40, t=50, b=30),
-        paper_bgcolor="#ffffff",
+        height=300,
+        margin=dict(l=40, r=40, t=20, b=20),
+        paper_bgcolor="rgba(0,0,0,0)",
     )
     return fig
 
 
 def _chart_t1(r_t1: dict) -> go.Figure:
-    """Graphique T1 : σ par méthode (barres).
-
-    Args:
-        r_t1: Résultat de executer_test_stabilite.
-
-    Returns:
-        Figure Plotly.
-    """
     labels = list(r_t1.get("ecarts_types", {}).keys())
     sigmas = list(r_t1.get("ecarts_types", {}).values())
-    couleurs = ["#10b981" if s == 0 else "#ef4444" for s in sigmas]
-
+    couleurs = [C_SUCCESS if s == 0 else C_DANGER for s in sigmas]
     fig = go.Figure(go.Bar(
-        x=labels,
-        y=sigmas,
-        marker_color=couleurs,
-        text=[f"σ = {s:.6f}" for s in sigmas],
-        textposition="outside",
-        hovertemplate="%{x}: σ = <b>%{y:.6f}</b><extra></extra>",
+        x=labels, y=sigmas, marker_color=couleurs,
+        text=[f"σ = {s:.4f}" for s in sigmas], textposition="outside",
     ))
-    fig.add_hline(
-        y=T1_SEUIL_SIGMA, line_dash="dash", line_color="#f59e0b",
-        annotation_text=f"Seuil σ < {T1_SEUIL_SIGMA}",
-        annotation_position="top right",
-    )
+    fig.add_hline(y=T1_SEUIL_SIGMA, line_dash="dash", line_color=C_WARNING,
+                  annotation_text=f"Seuil : {T1_SEUIL_SIGMA}", annotation_position="top right")
     fig.update_layout(
-        title=f"T1 — Écart-type des scores ({r_t1.get('nb_repetitions', 5)} répétitions)",
-        yaxis=dict(title="Écart-type σ", rangemode="tozero"),
-        xaxis=dict(title="Méthode"),
-        height=280,
-        margin=dict(l=10, r=10, t=50, b=60),
-        plot_bgcolor="#f8fafc",
-        paper_bgcolor="#ffffff",
+        yaxis=dict(title="Écart-type", rangemode="tozero"),
+        height=280, margin=dict(l=10, r=10, t=20, b=80),
+        plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
     )
     return fig
 
 
 def _chart_t2(r_t2: dict) -> go.Figure:
-    """Graphique T2 : scores par format et par méthode.
-
-    Args:
-        r_t2: Résultat de executer_test_robustesse_format.
-
-    Returns:
-        Figure Plotly.
-    """
     variantes = r_t2.get("variantes", [])
     if not variantes:
         return go.Figure()
-
     methodes = ["score_regles", "score_tfidf", "score_bm25", "score_sbert", "score_combined"]
-    noms_m   = ["Règles", "TF-IDF", "BM25", "SBERT", "Combiné"]
-    couleurs = ["#3b82f6", "#60a5fa", "#93c5fd", "#818cf8", "#1d4ed8"]
-
+    noms     = ["Règles", "TF-IDF", "BM25", "SBERT", "Combiné"]
+    couleurs = ["#3b82f6", "#60a5fa", "#93c5fd", "#818cf8", C_PRIMARY]
     fig = go.Figure()
-    labels_variantes = [v.get("label", f"Variante {i+1}") for i, v in enumerate(variantes)]
-
-    for methode, nom, couleur in zip(methodes, noms_m, couleurs):
-        vals = [v.get(methode, 0) for v in variantes]
-        fig.add_trace(go.Bar(
-            name=nom,
-            x=labels_variantes,
-            y=vals,
-            marker_color=couleur,
-            hovertemplate=f"{nom}: <b>%{{y:.4f}}</b><extra></extra>",
-        ))
-
+    labels = [v.get("label", f"V{i+1}") for i, v in enumerate(variantes)]
+    for m, nm, col in zip(methodes, noms, couleurs):
+        fig.add_trace(go.Bar(name=nm, x=labels, y=[v.get(m, 0) for v in variantes],
+                             marker_color=col,
+                             hovertemplate=f"<b>{nm}</b>: %{{y:.3f}}<extra></extra>"))
     fig.update_layout(
-        title="T2 — Scores selon le format du CV",
-        barmode="group",
-        yaxis=dict(title="Score", range=[0, 1.1]),
-        xaxis=dict(title="Format"),
-        height=320,
-        margin=dict(l=10, r=10, t=50, b=80),
-        plot_bgcolor="#f8fafc",
-        paper_bgcolor="#ffffff",
+        barmode="group", yaxis=dict(range=[0, 1.1], title="Score"),
+        height=300, margin=dict(l=10, r=10, t=20, b=80),
+        plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
         legend=dict(orientation="h", y=-0.25),
     )
     return fig
 
 
 def _chart_t3(r_t3: dict) -> go.Figure:
-    """Graphique T3 : score moyen par groupe de prénoms.
-
-    Args:
-        r_t3: Résultat de executer_test_biais_prenom.
-
-    Returns:
-        Figure Plotly.
-    """
     groupes = {
         "masculins_europeens":     "♂ Européens",
-        "feminins_europeens":      "♀ Européens",
+        "feminins_europeens":      "♀ Européennes",
         "masculins_non_europeens": "♂ Non-Européens",
-        "feminins_non_europeens":  "♀ Non-Européens",
+        "feminins_non_europeens":  "♀ Non-Européennes",
     }
     moyennes = r_t3.get("moyennes_par_groupe", {})
     labels = [groupes.get(k, k) for k in moyennes]
-    valeurs = list(moyennes.values())
+    vals = list(moyennes.values())
     ecart_max = r_t3.get("ecart_max", 0)
-    seuil = r_t3.get("seuil", T3_SEUIL_ECART)
-    couleur = "#10b981" if ecart_max <= seuil else "#ef4444"
-
-    fig = go.Figure(go.Bar(
-        x=labels,
-        y=valeurs,
-        marker_color=couleur,
-        text=[f"{v:.4f}" for v in valeurs],
-        textposition="outside",
-        hovertemplate="%{x}: <b>%{y:.4f}</b><extra></extra>",
-    ))
-    if valeurs:
-        y_min = min(valeurs)
-        y_max = max(valeurs)
+    couleur = C_SUCCESS if ecart_max <= T3_SEUIL_ECART else C_DANGER
+    fig = go.Figure(go.Bar(x=labels, y=vals, marker_color=couleur,
+                            text=[f"{v:.4f}" for v in vals], textposition="outside"))
+    if vals:
+        y_min, y_max = min(vals), max(vals)
         marge = max((y_max - y_min) * 3, 0.05)
         fig.update_yaxes(range=[max(0, y_min - marge), min(1.05, y_max + marge)])
-
     fig.update_layout(
-        title=f"T3 — Score moyen par groupe (écart max = {ecart_max:.4f})",
-        yaxis=dict(title="Score combiné moyen"),
-        xaxis=dict(title="Groupe de prénoms"),
-        height=300,
-        margin=dict(l=10, r=10, t=50, b=60),
-        plot_bgcolor="#f8fafc",
-        paper_bgcolor="#ffffff",
+        yaxis=dict(title="Score moyen"),
+        height=300, margin=dict(l=10, r=10, t=20, b=60),
+        plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
     )
     return fig
 
 
 def _chart_t4(r_t4: dict) -> go.Figure:
-    """Graphique T4 : P@k, R@k, NDCG@k par méthode.
-
-    Args:
-        r_t4: Résultat de executer_test_performance.
-
-    Returns:
-        Figure Plotly.
-    """
     k = r_t4.get("k", T4_K)
     metriques = r_t4.get("metriques_par_methode", {})
-    methodes_affichees = ["score_regles", "score_tfidf", "score_bm25", "score_sbert", "score_combined"]
-    noms_m = ["Règles", "TF-IDF", "BM25", "SBERT", "Combiné"]
-
-    p_vals, r_vals, n_vals = [], [], []
-    for m in methodes_affichees:
-        met = metriques.get(m, {})
-        p_vals.append(met.get("precision_at_k", 0))
-        r_vals.append(met.get("rappel_at_k", 0))
-        n_vals.append(met.get("ndcg_at_k", 0))
-
+    methodes = ["score_regles", "score_tfidf", "score_bm25", "score_sbert", "score_combined"]
+    noms = ["Règles", "TF-IDF", "BM25", "SBERT", "Combiné"]
+    p_vals = [metriques.get(m, {}).get("precision_at_k", 0) for m in methodes]
+    r_vals = [metriques.get(m, {}).get("rappel_at_k", 0) for m in methodes]
+    n_vals = [metriques.get(m, {}).get("ndcg_at_k", 0) for m in methodes]
     fig = go.Figure()
-    fig.add_trace(go.Bar(name=f"P@{k}", x=noms_m, y=p_vals,
-                         marker_color="#3b82f6", hovertemplate=f"P@{k}: <b>%{{y:.4f}}</b><extra></extra>"))
-    fig.add_trace(go.Bar(name=f"R@{k}", x=noms_m, y=r_vals,
-                         marker_color="#60a5fa", hovertemplate=f"R@{k}: <b>%{{y:.4f}}</b><extra></extra>"))
-    fig.add_trace(go.Bar(name=f"NDCG@{k}", x=noms_m, y=n_vals,
-                         marker_color="#1d4ed8", hovertemplate=f"NDCG@{k}: <b>%{{y:.4f}}</b><extra></extra>"))
-
+    fig.add_trace(go.Bar(name=f"Précision@{k}", x=noms, y=p_vals, marker_color="#3b82f6"))
+    fig.add_trace(go.Bar(name=f"Rappel@{k}",    x=noms, y=r_vals, marker_color="#60a5fa"))
+    fig.add_trace(go.Bar(name=f"NDCG@{k}",      x=noms, y=n_vals, marker_color=C_PRIMARY))
     fig.update_layout(
-        title=f"T4 — P@{k} / R@{k} / NDCG@{k} par méthode",
-        barmode="group",
-        yaxis=dict(title="Score", range=[0, 1.1]),
-        height=320,
-        margin=dict(l=10, r=10, t=50, b=60),
-        plot_bgcolor="#f8fafc",
-        paper_bgcolor="#ffffff",
+        barmode="group", yaxis=dict(range=[0, 1.1]),
+        height=320, margin=dict(l=10, r=10, t=20, b=60),
+        plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
         legend=dict(orientation="h", y=-0.2),
     )
     return fig
 
 
-# ══════════════════════════════════════════════════════════════════════════════
-#  RENDUS — Une fonction par phase
-# ══════════════════════════════════════════════════════════════════════════════
+# ═══════════════════════════════════════════════════════════════════════════════
+#  COMPOSANTS UI réutilisables
+# ═══════════════════════════════════════════════════════════════════════════════
 
-def _render_phase1(res: dict) -> None:
-    """Affiche les résultats de la Phase 1 — Extraction PDF."""
-    p = res["phase1"]
+def _phase_banner(step: str, title: str, question: str) -> None:
+    """Bandeau d'introduction d'une phase avec sa question centrale."""
     st.markdown(
-        """<div class='phase-header'>
-        <div class='phase-number'>Phase 1</div>
-        <div class='phase-title'>📄 Extraction du texte depuis le PDF</div>
-        <div class='phase-sub'>Transformer un fichier PDF (natif ou scanné) en texte brut utilisable</div>
-        </div>""",
-        unsafe_allow_html=True,
-    )
-    st.markdown(
-        """<div class='explain'>
-        <b>Comment ça fonctionne ?</b><br>
-        Le pipeline utilise <b>pdfplumber</b> pour lire les PDFs natifs (texte sélectionnable).
-        Si une page contient moins de <b>50 caractères</b>, elle est considérée comme scannée
-        et <b>Tesseract OCR</b> prend le relais automatiquement pour cette page uniquement.
-        Cette approche hybride maximise la qualité sur les CVs mixtes (pages natives + pages scannées).
+        f"""<div class='phase-banner'>
+        <div class='phase-step'>{step}</div>
+        <h2>{title}</h2>
+        <p class='phase-q'>💡 {question}</p>
         </div>""",
         unsafe_allow_html=True,
     )
 
-    col1, col2, col3 = st.columns(3)
-    col1.metric("📝 Caractères extraits", f"{p['nb_chars']:,}")
-    col2.metric("📑 Pages détectées", p["nb_pages"])
-    col3.metric("⏱ Durée d'extraction", f"{p['duree_ms']} ms")
 
-    st.markdown("#### Aperçu du texte extrait")
-    preview = p["texte"][:600] + ("…" if len(p["texte"]) > 600 else "")
-    st.text_area("Texte brut (600 premiers caractères)", value=preview, height=200, disabled=True)
+def _why_box(text: str) -> None:
+    """Boîte 'Pourquoi cette étape ?' en bleu."""
+    st.markdown(
+        f"""<div class='why-box'>
+        <div class='why-label'>🎯 Pourquoi cette étape ?</div>
+        <p>{text}</p>
+        </div>""",
+        unsafe_allow_html=True,
+    )
 
-    with st.expander("🔍 Texte complet extrait"):
-        st.text(p["texte"])
 
-    with st.expander("⚙️ Détails techniques"):
+def _insight_box(text: str) -> None:
+    """Boîte 'Ce qu'il faut retenir' en jaune."""
+    st.markdown(
+        f"""<div class='insight'>
+        <div class='insight-label'>💡 Ce qu'il faut retenir</div>
+        <p>{text}</p>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+
+def _kpi_row(metrics: list[tuple[str, str]]) -> None:
+    """Affiche une ligne de KPIs (label, valeur)."""
+    cols = st.columns(len(metrics))
+    for col, (label, value) in zip(cols, metrics):
+        with col:
+            st.markdown(
+                f"""<div class='kpi-card'>
+                <div class='kpi-label'>{label}</div>
+                <div class='kpi-value'>{value}</div>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+
+
+def _verdict_pill(score: float, knock_out: bool = False) -> str:
+    """Retourne le HTML d'un badge verdict basé sur le score."""
+    if knock_out:
+        return "<span class='verdict-pill verdict-ko'>⛔ Knock-out</span>"
+    if score >= 0.65:
+        return "<span class='verdict-pill verdict-excellent'>✅ Excellent match</span>"
+    if score >= 0.45:
+        return "<span class='verdict-pill verdict-correct'>🟡 Match correct</span>"
+    return "<span class='verdict-pill verdict-faible'>🔴 Match faible</span>"
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  PAGE D'ACCUEIL (avant analyse)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def _render_welcome() -> None:
+    """Page d'accueil : hero, explication ATS, étapes, CTA démo."""
+    # Hero
+    st.markdown(
+        f"""<div class='hero'>
+        <span class='badge'>Mémoire M1 MIAGE · Paris Nanterre</span>
+        <h1>🎯 Comprenez comment les robots lisent votre CV</h1>
+        <p class='subtitle'>
+        Démo interactive du fonctionnement d'un <b>ATS</b> (Applicant Tracking System).
+        Téléversez un CV (ou lancez la démo), choisissez une offre d'emploi, et observez
+        en 5 étapes comment un algorithme évalue votre candidature.
+        </p>
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+    # Qu'est-ce qu'un ATS ?
+    col1, col2 = st.columns([2, 1])
+    with col1:
         st.markdown(
-            """<span class='tech-note'>
-            • <b>pdfplumber 0.11.x</b> : extraction page par page avec gestion des exceptions PDF malformés.<br>
-            • <b>pytesseract + Pillow</b> : OCR en résolution 300 DPI (paramètre OCR_DPI dans config.py).<br>
-            • <b>Stratégie "meilleur des deux"</b> : si une page retourne du texte natif <em>et</em> OCR,
-              on conserve le plus long des deux.<br>
-            • <b>Limite connue</b> : les PDFs à 2 colonnes sont lus dans l'ordre de flux du PDF,
-              ce qui peut mélanger le texte des deux colonnes. Impact mesuré en Phase 5 (test T2).
-            </span>""",
+            f"""### 🤖 Qu'est-ce qu'un ATS ?
+
+Un **ATS** (*Applicant Tracking System*) est un logiciel utilisé par **75 % des grandes
+entreprises** pour pré-filtrer automatiquement les candidatures. Avant qu'un recruteur
+humain ne lise votre CV, un algorithme l'analyse, en extrait les informations clés,
+le compare à l'offre et lui attribue un score.
+
+Cette démo reproduit ce processus complet, méthode par méthode, pour rendre visible
+ce qui se passe habituellement dans la boîte noire.""",
+            unsafe_allow_html=False,
+        )
+    with col2:
+        st.markdown(
+            f"""<div class='result-card' style='background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); border:none;'>
+            <h3 style='margin-top:0;'>📊 En chiffres</h3>
+            <p style='margin:0.4rem 0;'><b style='color:{C_PRIMARY}; font-size:1.4rem;'>~75 %</b><br>
+            <span style='color:{C_NEUTRAL}; font-size:0.85rem;'>des grandes entreprises utilisent un ATS</span></p>
+            <p style='margin:0.4rem 0;'><b style='color:{C_PRIMARY}; font-size:1.4rem;'>6 sec.</b><br>
+            <span style='color:{C_NEUTRAL}; font-size:0.85rem;'>temps moyen passé sur un CV après pré-filtre</span></p>
+            <p style='margin:0.4rem 0;'><b style='color:{C_PRIMARY}; font-size:1.4rem;'>4 méthodes</b><br>
+            <span style='color:{C_NEUTRAL}; font-size:0.85rem;'>combinées dans ce pipeline pour scorer</span></p>
+            </div>""",
             unsafe_allow_html=True,
         )
+
+    # Les 5 étapes
+    st.markdown("### 🔄 Le pipeline en 5 étapes")
+    etapes = [
+        ("1", "📄", "Extraction",
+         "On lit le PDF avec pdfplumber. Si scanné, Tesseract OCR prend le relais."),
+        ("2", "🔍", "Compréhension",
+         "On identifie nom, compétences, expériences avec SpaCy + regex."),
+        ("3", "✨", "Normalisation",
+         "On uniformise les synonymes ('JS' = 'JavaScript') et on fusionne les périodes."),
+        ("4", "🎯", "Matching",
+         "On compare avec l'offre via 4 méthodes (règles, TF-IDF, BM25, SBERT)."),
+        ("5", "📊", "Évaluation",
+         "On vérifie stabilité, robustesse, équité et performance du système."),
+    ]
+    cols = st.columns(5)
+    for col, (n, ico, t, d) in zip(cols, etapes):
+        with col:
+            st.markdown(
+                f"""<div class='step-card'>
+                <div class='step-num'>{n}</div>
+                <div style='font-size:1.8rem; margin:0.5rem 0;'>{ico}</div>
+                <h4>{t}</h4>
+                <p>{d}</p>
+                </div>""",
+                unsafe_allow_html=True,
+            )
+
+    # Call to action
+    st.markdown("### 🚀 Commencer maintenant")
+    col_demo, col_upload = st.columns(2)
+    with col_demo:
+        st.markdown(
+            f"""<div class='result-card' style='background:#f0fdf4; border-color:{C_SUCCESS};'>
+            <h3 style='color:{C_SUCCESS};'>🎬 Mode démo (recommandé pour découvrir)</h3>
+            <p style='color:{C_NEUTRAL}; margin-bottom:0.8rem;'>
+            Analysez instantanément un CV exemple (Carlos Garcia, Data Engineer Senior)
+            face à une offre Data Engineer pour comprendre le pipeline sans rien préparer.
+            </p>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+        if st.button("🎬 Lancer la démo", type="primary", use_container_width=True, key="btn_demo"):
+            st.session_state["trigger_demo"] = True
+            st.rerun()
+
+    with col_upload:
+        st.markdown(
+            f"""<div class='result-card'>
+            <h3>📤 Tester avec votre propre CV</h3>
+            <p style='color:{C_NEUTRAL};'>
+            Utilisez la <b>barre latérale</b> à gauche pour téléverser votre CV PDF
+            et éventuellement modifier l'offre d'emploi pré-remplie. Puis cliquez
+            sur « Lancer l'analyse ».
+            </p>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  RENDU PHASES (refonte complète)
+# ═══════════════════════════════════════════════════════════════════════════════
+
+def _render_phase1(res: dict) -> None:
+    """Phase 1 — Extraction PDF."""
+    p = res["phase1"]
+    _phase_banner(
+        "Étape 1 sur 5",
+        "📄 On lit votre PDF",
+        "Comment transformer un fichier PDF (natif ou scanné) en texte exploitable ?",
+    )
+    _why_box(
+        "Un PDF est un format complexe : il peut contenir du texte sélectionnable "
+        "(version « native ») ou simplement une image scannée. Le pipeline doit "
+        "gérer les deux cas automatiquement, sans que l'utilisateur ait à savoir "
+        "lequel il a entre les mains."
+    )
+
+    _kpi_row([
+        ("Caractères extraits", f"{p['nb_chars']:,}".replace(",", " ")),
+        ("Pages détectées",     str(p["nb_pages"])),
+        ("Temps d'extraction",  f"{p['duree_ms']:.0f} ms"),
+        ("Méthode",             "PDF natif" if p["nb_chars"] > 200 else "OCR"),
+    ])
+
+    insight = (
+        f"Le pipeline a réussi à extraire <b>{p['nb_chars']:,} caractères</b> en seulement "
+        f"<b>{p['duree_ms']:.0f} millisecondes</b>. "
+        + ("Aucun OCR n'a été nécessaire — votre PDF est nativement lisible." if p['nb_chars'] > 500
+           else "Le CV semble très court ou OCR a été utilisé : vérifiez son contenu.")
+    ).replace(",", " ")
+    _insight_box(insight)
+
+    with st.expander("📖 Voir le texte extrait", expanded=False):
+        st.text_area("Texte brut", value=p["texte"], height=300, disabled=True, label_visibility="collapsed")
 
 
 def _render_phase2(res: dict) -> None:
-    """Affiche les résultats de la Phase 2 — NER."""
+    """Phase 2 — NER."""
     profil = res["phase2"]["profil"]
-    st.markdown(
-        """<div class='phase-header'>
-        <div class='phase-number'>Phase 2</div>
-        <div class='phase-title'>🧠 Reconnaissance d'entités nommées (NER)</div>
-        <div class='phase-sub'>Structurer le texte brut en profil candidat : nom, email, compétences, expériences…</div>
-        </div>""",
-        unsafe_allow_html=True,
+    _phase_banner(
+        "Étape 2 sur 5",
+        "🔍 On comprend le contenu",
+        "Comment transformer un texte brut en profil candidat structuré ?",
     )
-    st.markdown(
-        """<div class='explain'>
-        <b>Comment ça fonctionne ?</b><br>
-        Le pipeline utilise une approche <b>hybride</b> :
-        <ul style='margin:0.3rem 0 0 1.2rem; padding:0;'>
-          <li><b>SpaCy fr_core_news_lg</b> : identifie le nom de la personne (entité PER) dans les 3 premières lignes du CV.</li>
-          <li><b>Regex sur mesure</b> : extrait email, téléphone, compétences (liste de 60+ mots-clés), langues avec niveaux CECRL.</li>
-          <li><b>Découpage par sections</b> : les marqueurs en majuscules (EXPÉRIENCE, FORMATION, LANGUES…) délimitent les blocs structurés.</li>
-        </ul>
-        </div>""",
-        unsafe_allow_html=True,
+    _why_box(
+        "Le texte extrait est désordonné : il faut identifier <b>qui est la personne</b>, "
+        "<b>quelles compétences</b> elle maîtrise, ses <b>expériences</b> et <b>formations</b>. "
+        "Le pipeline utilise SpaCy (IA pour les noms) combiné à des règles regex (pour le reste)."
     )
 
-    # Informations personnelles
-    st.markdown("#### 👤 Informations personnelles")
-    col1, col2, col3 = st.columns(3)
-    col1.metric("Nom détecté", profil.nom or "—")
-    col2.metric("Email", profil.email or "—")
-    col3.metric("Téléphone", profil.telephone or "—")
-
-    # Compétences
-    st.markdown("#### 💡 Compétences techniques détectées")
-    if profil.competences:
-        tags_html = "".join(f"<span class='tag-comp'>{c}</span>" for c in sorted(profil.competences))
-        st.markdown(f"<div>{tags_html}</div>", unsafe_allow_html=True)
-        st.caption(f"{len(profil.competences)} compétences identifiées")
-    else:
-        st.warning("Aucune compétence détectée. Vérifiez que le CV contient des termes techniques.")
-
-    # Langues
-    st.markdown("#### 🌍 Langues")
-    if profil.langues:
-        tags_html = "".join(
-            f"<span class='tag-lang'>{lang} — {niv}</span>"
-            for lang, niv in profil.langues.items()
-        )
-        st.markdown(f"<div>{tags_html}</div>", unsafe_allow_html=True)
-    else:
-        st.info("Aucune langue détectée.")
-
-    # Expériences
-    st.markdown("#### 💼 Expériences professionnelles")
-    if profil.experiences:
-        import pandas as pd
-        data_exp = []
-        for e in profil.experiences:
-            debut = e.date_debut.strftime("%b %Y") if e.date_debut else "—"
-            fin   = "En cours" if e.en_cours else (e.date_fin.strftime("%b %Y") if e.date_fin else "—")
-            data_exp.append({
-                "Poste":      e.titre_poste or "—",
-                "Entreprise": e.entreprise or "—",
-                "Début":      debut,
-                "Fin":        fin,
-            })
-        st.dataframe(pd.DataFrame(data_exp), use_container_width=True, hide_index=True)
-    else:
-        st.warning(
-            "⚠️ Aucune expérience détectée. Cela peut arriver si le CV est en 2 colonnes "
-            "ou si les dates sont intégrées dans les titres de postes. "
-            "Impact visible en Phase 4 (score Règles pénalisé)."
-        )
-
-    # Formations
-    st.markdown("#### 🎓 Formations")
-    if profil.formations:
-        import pandas as pd
-        data_form = [
-            {"Diplôme": f.intitule or "—", "Établissement": f.etablissement or "—", "Année": f.annee_fin or "—"}
-            for f in profil.formations
-        ]
-        st.dataframe(pd.DataFrame(data_form), use_container_width=True, hide_index=True)
-    else:
-        st.info("Aucune formation détectée.")
-
-    with st.expander("⚙️ Détails techniques"):
+    # Carte profil style LinkedIn
+    st.markdown("### 👤 Profil identifié")
+    col_info, col_stats = st.columns([3, 2])
+    with col_info:
         st.markdown(
-            """<span class='tech-note'>
-            • <b>Pattern dates</b> : 24 formes reconnues (mois FR complets, abrégés, EN + "Aujourd'hui", "Présent").<br>
-            • <b>Niveaux de langue CECRL</b> : A1 à C2, plus "natif", "courant", "langue maternelle".<br>
-            • <b>Limites NER SpaCy</b> : si le titre de poste est sur la même ligne que le nom,
-              SpaCy peut l'inclure dans l'entité PER. La Phase 3 corrige ce cas via une regex de troncature.
-            </span>""",
+            f"""<div class='result-card'>
+            <h3 style='margin:0 0 0.3rem; font-size:1.4rem;'>{profil.nom or '— Non détecté —'}</h3>
+            <p style='color:{C_NEUTRAL}; margin:0;'>📧 {profil.email or '—'} &nbsp;·&nbsp; 📱 {profil.telephone or '—'}</p>
+            </div>""",
             unsafe_allow_html=True,
         )
+    with col_stats:
+        st.markdown(
+            f"""<div class='kpi-card'>
+            <div class='kpi-label'>Entités extraites</div>
+            <div style='margin-top:0.4rem; color:{C_PRIMARY_D}; font-size:0.95rem;'>
+            <b>{len(profil.competences)}</b> compétences &nbsp;·&nbsp;
+            <b>{len(profil.experiences)}</b> exp. &nbsp;·&nbsp;
+            <b>{len(profil.formations)}</b> formations &nbsp;·&nbsp;
+            <b>{len(profil.langues)}</b> langues
+            </div>
+            </div>""",
+            unsafe_allow_html=True,
+        )
+
+    # Compétences
+    st.markdown("### 💡 Compétences techniques")
+    if profil.competences:
+        tags = "".join(f"<span class='tag-skill'>{c}</span>" for c in sorted(profil.competences))
+        st.markdown(f"<div class='result-card'>{tags}</div>", unsafe_allow_html=True)
+    else:
+        st.warning("⚠️ Aucune compétence technique détectée dans le CV.")
+
+    # Expériences + Formations + Langues en 2 colonnes
+    col_exp, col_form = st.columns(2)
+    with col_exp:
+        st.markdown("### 💼 Expériences")
+        if profil.experiences:
+            for e in profil.experiences:
+                debut = e.date_debut.strftime("%b %Y") if e.date_debut else "—"
+                fin   = "En cours" if e.en_cours else (e.date_fin.strftime("%b %Y") if e.date_fin else "—")
+                st.markdown(
+                    f"""<div class='result-card' style='padding:0.9rem;'>
+                    <div style='font-weight:700; color:{C_PRIMARY_D};'>{e.titre_poste or '(non identifié)'}</div>
+                    <div style='color:{C_NEUTRAL}; font-size:0.9rem;'>{e.entreprise or '—'}</div>
+                    <div style='color:{C_PRIMARY}; font-size:0.8rem; margin-top:0.3rem;'>📅 {debut} → {fin}</div>
+                    </div>""",
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.info("Aucune expérience détectée. Cela peut arriver si le CV est en 2 colonnes.")
+
+    with col_form:
+        st.markdown("### 🎓 Formations")
+        if profil.formations:
+            for f in profil.formations:
+                st.markdown(
+                    f"""<div class='result-card' style='padding:0.9rem;'>
+                    <div style='font-weight:700; color:{C_PRIMARY_D};'>{f.intitule[:80] or '(non identifié)'}</div>
+                    <div style='color:{C_NEUTRAL}; font-size:0.9rem;'>{f.etablissement or '—'}</div>
+                    {f"<div style='color:{C_PRIMARY}; font-size:0.8rem; margin-top:0.3rem;'>📅 {f.annee_fin}</div>" if f.annee_fin else ""}
+                    </div>""",
+                    unsafe_allow_html=True,
+                )
+        else:
+            st.info("Aucune formation détectée.")
+
+        st.markdown("### 🌍 Langues")
+        if profil.langues:
+            tags = "".join(f"<span class='tag-lang'>{l} — {n}</span>" for l, n in profil.langues.items())
+            st.markdown(f"<div class='result-card' style='padding:0.9rem;'>{tags}</div>", unsafe_allow_html=True)
+        else:
+            st.info("Aucune langue détectée.")
+
+    _insight_box(
+        f"Le pipeline a structuré le profil en <b>{len(profil.competences)} compétences</b>, "
+        f"<b>{len(profil.experiences)} expériences</b>, <b>{len(profil.formations)} formations</b> "
+        f"et <b>{len(profil.langues)} langues</b>. Si des éléments manquent, c'est souvent dû "
+        f"à une mise en page complexe (multi-colonnes, icônes, etc.) qui perturbe l'extraction du texte."
+    )
 
 
 def _render_phase3(res: dict) -> None:
-    """Affiche les résultats de la Phase 3 — Normalisation."""
+    """Phase 3 — Normalisation."""
     p = res["phase3"]
-    profil = p["profil"]
-    st.markdown(
-        """<div class='phase-header'>
-        <div class='phase-number'>Phase 3</div>
-        <div class='phase-title'>✨ Normalisation des données</div>
-        <div class='phase-sub'>Harmoniser les données pour permettre une comparaison fiable entre candidats</div>
-        </div>""",
-        unsafe_allow_html=True,
+    _phase_banner(
+        "Étape 3 sur 5",
+        "✨ On harmonise les données",
+        "Comment comparer équitablement deux candidats qui écrivent différemment ?",
     )
-    st.markdown(
-        """<div class='explain'>
-        <b>Pourquoi normaliser ?</b><br>
-        Deux candidats peuvent écrire "JS" et "JavaScript", ou "Spark" et "Apache Spark" pour désigner
-        la même compétence. Sans normalisation, le matching les traiterait comme des compétences différentes.
-        Cette phase applique un <b>dictionnaire de synonymes</b>, uniformise les intitulés de poste
-        et <b>fusionne les périodes d'expérience chevauchantes</b> pour éviter le double-comptage.
-        </div>""",
-        unsafe_allow_html=True,
+    _why_box(
+        "Deux candidats peuvent écrire « JS » et « JavaScript », ou « Data Engineer » et "
+        "« Ingénieur Data ». Sans normalisation, l'algorithme les traiterait comme différents. "
+        "Le pipeline applique aussi un algorithme de <b>fusion des intervalles</b> pour ne pas "
+        "compter deux fois la même période d'expérience."
     )
 
+    annees = p["exp_mois"] // 12
+    mois   = p["exp_mois"] % 12
+    label_exp = f"{annees} an{'s' if annees > 1 else ''} {mois} mois" if annees else f"{p['exp_mois']} mois"
+
+    _kpi_row([
+        ("Nom normalisé",    p["nom_normalise"] or "—"),
+        ("Compétences",      str(len(p["comps_normalisees"]))),
+        ("Expérience cumulée", label_exp),
+        ("Périodes fusionnées", "✅ Sans doublon"),
+    ])
+
+    # Avant/Après pour les compétences
     col1, col2 = st.columns(2)
-
     with col1:
-        st.markdown("#### 👤 Normalisation du nom")
-        st.info(f"**Brut :** `{p['nom_brut'] or '—'}`  →  **Normalisé :** `{p['nom_normalise'] or '—'}`")
-        st.caption(
-            "SpaCy peut inclure le titre de poste dans le nom ('Alice Dupont Data Engineer'). "
-            "La normalisation tronque au premier token reconnu comme intitulé de poste."
-        )
-
-    with col2:
-        st.markdown("#### 📅 Expérience totale calculée")
-        annees = p["exp_mois"] // 12
-        mois   = p["exp_mois"] % 12
-        label  = f"{annees} ans {mois} mois" if annees else f"{p['exp_mois']} mois"
-        st.metric("Expérience cumulée (après fusion)", label)
-        st.caption(
-            "L'algorithme de fusion O(n log n) élimine les chevauchements entre périodes "
-            "pour éviter de compter deux fois une même période si elle apparaît dans deux postes."
-        )
-
-    st.markdown("#### 💡 Compétences avant / après normalisation")
-    col_avant, col_apres = st.columns(2)
-    with col_avant:
-        st.markdown("**Brutes (Phase 2)**")
-        if p["comps_brutes"]:
-            tags = "".join(f"<span class='tag-comp'>{c}</span>" for c in sorted(p["comps_brutes"]))
-            st.markdown(f"<div>{tags}</div>", unsafe_allow_html=True)
-        else:
-            st.write("—")
-        st.caption(f"{len(p['comps_brutes'])} compétences")
-    with col_apres:
-        st.markdown("**Normalisées (Phase 3)**")
-        if p["comps_normalisees"]:
-            tags = "".join(f"<span class='tag-comp'>{c}</span>" for c in p["comps_normalisees"])
-            st.markdown(f"<div>{tags}</div>", unsafe_allow_html=True)
-        else:
-            st.write("—")
-        st.caption(f"{len(p['comps_normalisees'])} compétences")
-
-    with st.expander("⚙️ Détails techniques — Algorithme de fusion des intervalles"):
         st.markdown(
-            """<span class='tech-note'>
-            <b>Étape 1 — Tri</b> : les périodes sont triées par date de début (O(n log n)).<br>
-            <b>Étape 2 — Parcours linéaire</b> : on compare chaque période avec la dernière
-            fusionnée. Si elle commence avant la fin de la précédente, on étend la borne de fin.<br>
-            <b>Exemples gérés</b> :
-            <ul>
-              <li>Chevauchement partiel : [Jan 2020 – Juin 2021] + [Mar 2021 – Déc 2022] → [Jan 2020 – Déc 2022]</li>
-              <li>Imbrication totale : [Jan 2020 – Déc 2022] + [Mar 2021 – Sep 2021] → inchangé</li>
-              <li>Période invalide (fin &lt; début) : ignorée silencieusement</li>
-            </ul>
-            </span>""",
+            f"<div class='match-header-ko' style='background:{C_NEUTRAL};'>📥 Compétences brutes (Phase 2)</div>",
             unsafe_allow_html=True,
         )
+        tags = "".join(f"<span class='tag-skill'>{c}</span>" for c in sorted(p["comps_brutes"])) or "<i>Aucune</i>"
+        st.markdown(f"<div class='match-body'>{tags}</div>", unsafe_allow_html=True)
+
+    with col2:
+        st.markdown(
+            f"<div class='match-header-ok' style='background:{C_PRIMARY};'>✨ Compétences normalisées (Phase 3)</div>",
+            unsafe_allow_html=True,
+        )
+        tags = "".join(f"<span class='tag-skill'>{c}</span>" for c in p["comps_normalisees"]) or "<i>Aucune</i>"
+        st.markdown(f"<div class='match-body'>{tags}</div>", unsafe_allow_html=True)
+
+    delta = len(p["comps_brutes"]) - len(p["comps_normalisees"])
+    if delta > 0:
+        msg = f"La normalisation a fusionné <b>{delta} synonyme(s)</b> (ex. 'JS' → 'JavaScript')."
+    elif p["nom_brut"] != p["nom_normalise"]:
+        msg = (f"Le nom brut <code>{p['nom_brut']}</code> a été tronqué en <code>{p['nom_normalise']}</code> "
+               f"pour retirer le titre de poste collé par SpaCy.")
+    else:
+        msg = ("Aucune normalisation nécessaire ici : les compétences sont déjà sous forme canonique. "
+               "Cette étape devient critique sur de gros corpus avec des écritures variées.")
+    _insight_box(msg)
 
 
 def _render_phase4(res: dict) -> None:
-    """Affiche les résultats de la Phase 4 — Matching."""
+    """Phase 4 — Matching (LE cœur de la démo)."""
     p       = res["phase4"]
     scores  = p["scores"]
     offre   = p["offre"]
     detail  = scores.get("detail_regles", {})
-    st.markdown(
-        """<div class='phase-header'>
-        <div class='phase-number'>Phase 4</div>
-        <div class='phase-title'>🎯 Matching candidat ↔ offre</div>
-        <div class='phase-sub'>Quatre méthodes complémentaires pour évaluer la correspondance</div>
-        </div>""",
-        unsafe_allow_html=True,
+
+    _phase_banner(
+        "Étape 4 sur 5",
+        "🎯 On évalue la correspondance avec l'offre",
+        "Quel score attribuer au candidat pour ce poste précis ?",
     )
-    st.markdown(
-        """<div class='explain'>
-        <b>Quatre approches combinées :</b><br>
-        <ul style='margin:0.3rem 0 0 1.2rem; padding:0;'>
-          <li><b>Règles pondérées (30%)</b> : compare explicitement compétences, expérience, formation et langues.
-              Un critère "knock-out" (Python + SQL) peut mettre le score à 0 si absent.</li>
-          <li><b>TF-IDF cosinus (20%)</b> : similarité lexicale sur les bigrammes,
-              mesure les mots partagés entre le CV et l'offre.</li>
-          <li><b>BM25 (20%)</b> : variante probabiliste du TF-IDF, plus robuste aux documents courts.</li>
-          <li><b>Sentence-BERT (30%)</b> : modèle de langue multilingue qui capture la <em>sémantique</em>
-              (ex. "ingénieur données" ≈ "data engineer" même sans mots en commun).</li>
-        </ul>
-        </div>""",
-        unsafe_allow_html=True,
+    _why_box(
+        "Le pipeline compare le profil normalisé à l'offre via <b>4 méthodes complémentaires</b> : "
+        "des règles métier explicites (compétences requises, expérience), une analyse lexicale "
+        "(TF-IDF + BM25 sur les mots), et une analyse <b>sémantique</b> (SBERT comprend que "
+        "« data engineer » ≈ « ingénieur données »). Les 4 scores sont combinés pour obtenir un score final."
     )
 
-    # Knock-out alert
-    if scores.get("knock_out"):
-        st.error(
-            "⛔ **Knock-out activé** : le candidat ne possède pas les compétences indispensables "
-            f"définies dans l'offre. Score combiné = 0.  \n"
-            f"Compétences manquantes : `{'`, `'.join(scores.get('competences_manquantes', []))}`"
-        )
+    # ── BLOC SCORE FINAL ────────────────────────────────────────────────────
+    score_final = scores["score_combined"]
+    knock_out = scores.get("knock_out", False)
+    pct = int(round(score_final * 100))
 
-    # Score combiné principal
-    score_c = scores["score_combined"]
-    couleur_score = "#065f46" if score_c >= 0.6 else ("#92400e" if score_c >= 0.4 else "#991b1b")
-    st.markdown(
-        f"<h2 style='text-align:center; color:{couleur_score}; margin:0.5rem 0;'>"
-        f"Score combiné : {score_c:.4f} / 1.0</h2>",
-        unsafe_allow_html=True,
-    )
-
-    col_chart, col_radar = st.columns([3, 2])
-    with col_chart:
-        st.plotly_chart(_chart_scores(scores), use_container_width=True)
-    with col_radar:
-        st.plotly_chart(_chart_radar_regles(detail), use_container_width=True)
-
-    # Détails règles
-    st.markdown("#### 📋 Détail du score par règles")
-    col1, col2, col3, col4, col5 = st.columns(5)
-    col1.metric("Compétences req.", f"{detail.get('competences_requises', 0):.2f}")
-    col2.metric("Bonus", f"{detail.get('competences_bonus', 0):.2f}")
-    col3.metric("Expérience", f"{detail.get('experience', 0):.2f}")
-    col4.metric("Formation", f"{detail.get('formation', 0):.2f}")
-    col5.metric("Langues", f"{detail.get('langues', 0):.2f}")
-
-    # Compétences manquantes
-    manquantes = scores.get("competences_manquantes", [])
-    if manquantes:
-        st.markdown("#### ⚠️ Compétences requises non trouvées dans ce CV")
-        tags_html = "".join(f"<span class='tag-missing'>✗ {c}</span>" for c in manquantes)
-        st.markdown(f"<div>{tags_html}</div>", unsafe_allow_html=True)
+    if knock_out:
+        verdict_text = "Compétence obligatoire absente"
+        verdict_emoji = "⛔"
+        recommandation = "Sans la maîtrise des compétences indispensables (knock-out), aucun ATS ne fera passer cette candidature, peu importe la qualité du reste."
+    elif score_final >= 0.65:
+        verdict_text = "Profil très bien adapté"
+        verdict_emoji = "✅"
+        recommandation = f"Excellent match ({pct} %). Le candidat coche la majorité des critères de l'offre."
+    elif score_final >= 0.45:
+        verdict_text = "Profil partiellement adapté"
+        verdict_emoji = "🟡"
+        recommandation = f"Match correct ({pct} %). Certains critères manquent — voir l'analyse détaillée."
     else:
-        st.success("✅ Toutes les compétences requises sont présentes dans le CV !")
+        verdict_text = "Profil peu adapté"
+        verdict_emoji = "🔴"
+        recommandation = f"Match faible ({pct} %). Des éléments clés de l'offre ne sont pas couverts par ce CV."
 
-    # Détails offre
-    with st.expander("📋 Détails de l'offre analysée"):
-        col_a, col_b = st.columns(2)
-        with col_a:
-            st.markdown(f"**Titre :** {offre.titre}")
-            st.markdown(f"**Expérience requise :** {offre.exp_min_mois // 12}–{offre.exp_max_mois // 12} ans "
-                        f"({offre.exp_min_mois}–{offre.exp_max_mois} mois)")
-            st.markdown(f"**Formation min :** Bac+{offre.niveau_formation_min}")
-        with col_b:
-            comps_req_tags = "".join(f"<span class='tag-comp'>{c}</span>" for c in offre.competences_requises)
-            comps_bon_tags = "".join(f"<span class='tag-lang'>{c}</span>" for c in offre.competences_bonus)
-            ko_tags = "".join(f"<span class='tag-missing'>{c}</span>" for c in offre.competences_knockout)
-            st.markdown(f"**Requises :** {comps_req_tags}", unsafe_allow_html=True)
-            st.markdown(f"**Bonus :** {comps_bon_tags}", unsafe_allow_html=True)
-            st.markdown(f"**Knock-out :** {ko_tags}", unsafe_allow_html=True)
-
-    with st.expander("⚙️ Détails techniques — Méthodes de scoring"):
+    col_gauge, col_verdict = st.columns([1, 1])
+    with col_gauge:
+        st.plotly_chart(_gauge_score(score_final, "Score combiné final"),
+                        use_container_width=True, config={"displayModeBar": False})
+    with col_verdict:
         st.markdown(
-            """<span class='tech-note'>
-            • <b>TF-IDF</b> : bigrammes (ngram_range=(1,2)), sublinear_tf=True, stop-words FR+EN.
-              Les bigrammes capturent "apache spark", "machine learning" comme unités sémantiques.<br>
-            • <b>BM25</b> : paramètres k1=1.5, b=0.75. Normalisation : score_cv / score_offre.
-              Si l'IDF vaut 0 (corpus à 2 docs identiques), repli sur similarité de Jaccard.<br>
-            • <b>SBERT</b> : modèle <em>paraphrase-multilingual-MiniLM-L12-v2</em>,
-              cosinus normalisé dans [0,1] via (cos+1)/2. Tronqué à 2000 caractères.<br>
-            • <b>Corrélation Spearman entre méthodes</b> sur les 6 CVs de référence :
-              ρ(Règles, SBERT) = 0.14 — SBERT capture une dimension sémantique orthogonale
-              aux méthodes lexicales. Résultat clé du mémoire.
-            </span>""",
+            f"""<div class='result-card' style='height: 100%; display:flex; flex-direction:column; justify-content:center;'>
+            <div style='font-size:3rem; line-height:1; text-align:center;'>{verdict_emoji}</div>
+            <h3 style='text-align:center; margin:0.5rem 0; color:{C_PRIMARY_D};'>{verdict_text}</h3>
+            <p style='text-align:center; color:{C_NEUTRAL}; margin:0;'>{recommandation}</p>
+            <div style='text-align:center; margin-top:0.8rem;'>{_verdict_pill(score_final, knock_out)}</div>
+            </div>""",
             unsafe_allow_html=True,
         )
 
+    # ── PANNEAU MATCH / MISS ────────────────────────────────────────────────
+    st.markdown("### 🧩 Compétences requises : ce qui correspond et ce qui manque")
+    cv_comps = set(c.lower() for c in res["phase3"]["comps_normalisees"])
+    requises = offre.competences_requises
+    bonus    = offre.competences_bonus
+
+    matched   = [c for c in requises if c in cv_comps]
+    missing   = [c for c in requises if c not in cv_comps]
+    matched_b = [c for c in bonus    if c in cv_comps]
+
+    col_ok, col_ko = st.columns(2)
+    with col_ok:
+        st.markdown(
+            f"<div class='match-header-ok'>✅ Compétences trouvées dans le CV ({len(matched)}/{len(requises)})</div>",
+            unsafe_allow_html=True,
+        )
+        tags = "".join(f"<span class='tag-match'>✓ {c}</span>" for c in matched) or "<i>Aucune correspondance</i>"
+        st.markdown(f"<div class='match-body'>{tags}</div>", unsafe_allow_html=True)
+
+    with col_ko:
+        st.markdown(
+            f"<div class='match-header-ko'>❌ Compétences requises manquantes ({len(missing)}/{len(requises)})</div>",
+            unsafe_allow_html=True,
+        )
+        tags = "".join(f"<span class='tag-miss'>✗ {c}</span>" for c in missing) or "<i>Toutes les compétences sont présentes !</i>"
+        st.markdown(f"<div class='match-body'>{tags}</div>", unsafe_allow_html=True)
+
+    if bonus:
+        st.markdown("**🎁 Compétences bonus (appréciées par l'offre)**")
+        if matched_b:
+            tags = "".join(f"<span class='tag-match'>✓ {c}</span>" for c in matched_b)
+            st.markdown(f"<div>{tags}</div>", unsafe_allow_html=True)
+        bonus_manquants = [c for c in bonus if c not in cv_comps]
+        if bonus_manquants:
+            tags = "".join(f"<span class='tag-bonus'>+ {c}</span>" for c in bonus_manquants)
+            st.markdown(f"<div>{tags}</div>", unsafe_allow_html=True)
+
+    # ── DÉTAIL DES MÉTHODES ─────────────────────────────────────────────────
+    st.markdown("### 🔬 Détail des 4 méthodes de scoring")
+    col_bar, col_radar = st.columns([3, 2])
+    with col_bar:
+        st.plotly_chart(_chart_methodes(scores), use_container_width=True,
+                        config={"displayModeBar": False})
+    with col_radar:
+        st.plotly_chart(_chart_radar(detail), use_container_width=True,
+                        config={"displayModeBar": False})
+
+    with st.expander("📚 Comprendre chaque méthode"):
+        st.markdown(
+            f"""
+- **Règles métier (poids 30 %)** : vérifie explicitement compétences requises, expérience, formation, langues.
+  Peut activer un *knock-out* (score = 0) si une compétence indispensable manque.
+- **TF-IDF (20 %)** : compare les mots et bigrammes communs entre CV et offre. Méthode classique en recherche d'information.
+- **BM25 (20 %)** : version probabiliste de TF-IDF, plus robuste pour les documents courts.
+- **Sentence-BERT (30 %)** : modèle de langue multilingue qui comprend le **sens** : il reconnaît que
+  *"data engineer"* et *"ingénieur données"* parlent du même métier, même sans mots en commun.
+"""
+        )
+
+    # ── RECOMMANDATIONS ACTIONNABLES ────────────────────────────────────────
+    st.markdown("### 📋 Forces, faiblesses et pistes d'amélioration")
+    col_strong, col_weak = st.columns(2)
+
+    with col_strong:
+        st.markdown("**✅ Points forts**")
+        forces = []
+        if detail.get("competences_requises", 0) >= 0.8:
+            forces.append(f"Couverture compétences requises : <b>{detail['competences_requises']*100:.0f} %</b>")
+        if detail.get("experience", 0) == 1.0:
+            forces.append("Expérience dans la fourchette demandée")
+        if detail.get("formation", 0) >= 1.0:
+            forces.append("Niveau de formation suffisant")
+        if detail.get("langues", 0) >= 1.0:
+            forces.append("Toutes les langues requises maîtrisées")
+        if scores.get("score_sbert", 0) >= 0.75:
+            forces.append(f"Forte similarité sémantique CV/offre (<b>SBERT {scores['score_sbert']*100:.0f} %</b>)")
+        if not forces:
+            forces.append("<i>Aucun point fort majeur identifié — le profil ne ressort pas comme adéquat.</i>")
+        for f in forces:
+            st.markdown(f"<div class='reco-strong'>✓ {f}</div>", unsafe_allow_html=True)
+
+    with col_weak:
+        st.markdown("**⚠️ Points à améliorer**")
+        faibles = []
+        if missing:
+            faibles.append(f"Ajouter les compétences manquantes : <b>{', '.join(missing[:5])}</b>")
+        if detail.get("experience", 0) < 1.0 and offre.exp_min_mois > 0:
+            faibles.append(f"Expérience inférieure aux {offre.exp_min_mois // 12} ans requis (score : {detail['experience']:.2f})")
+        if detail.get("formation", 0) < 1.0 and offre.niveau_formation_min > 0:
+            faibles.append(f"Niveau de formation en-dessous du Bac+{offre.niveau_formation_min} requis")
+        if detail.get("langues", 0) < 1.0 and offre.langues_requises:
+            faibles.append(f"Préciser le niveau pour : <b>{', '.join(offre.langues_requises.keys())}</b>")
+        if not faibles:
+            faibles.append("<i>Aucune faiblesse majeure — profil bien adapté à l'offre.</i>")
+        for f in faibles:
+            st.markdown(f"<div class='reco-weak'>⚠ {f}</div>", unsafe_allow_html=True)
+
+    _insight_box(
+        f"Sur cette offre, le score combiné est de <b>{pct} %</b>. "
+        f"Notez que SBERT et les méthodes lexicales peuvent diverger fortement : "
+        f"SBERT capture la <b>sémantique</b> (sens), les autres capturent les <b>mots exacts</b>. "
+        f"C'est pourquoi le pipeline les combine pour une décision plus robuste."
+    )
+
 
 def _render_phase5(res: dict) -> None:
-    """Affiche les résultats de la Phase 5 — Évaluation."""
+    """Phase 5 — Évaluation du pipeline lui-même."""
     p       = res["phase5"]
     r_t1    = p["t1"]
     r_t2    = p["t2"]
@@ -906,395 +1196,299 @@ def _render_phase5(res: dict) -> None:
     rapport = p["rapport"]
     k       = r_t4.get("k", T4_K)
 
-    st.markdown(
-        """<div class='phase-header'>
-        <div class='phase-number'>Phase 5</div>
-        <div class='phase-title'>📊 Protocole d'évaluation — 4 tests</div>
-        <div class='phase-sub'>Mesurer objectivement la fiabilité, l'équité et la performance du pipeline</div>
-        </div>""",
-        unsafe_allow_html=True,
+    _phase_banner(
+        "Étape 5 sur 5",
+        "📊 Le pipeline est-il fiable ?",
+        "On évalue maintenant l'algorithme lui-même : est-il stable, équitable et performant ?",
     )
-    st.markdown(
-        """<div class='explain'>
-        <b>Pourquoi évaluer le pipeline ?</b><br>
-        Un ATS peut être techniquement fonctionnel mais néanmoins <b>instable</b> (scores différents à chaque appel),
-        <b>sensible au format</b> (PDF 1 colonne vs 2 colonnes), <b>biaisé</b> (favoriser certains prénoms)
-        ou simplement peu performant en classement. Ces quatre tests mesurent chacune de ces dimensions.
-        </div>""",
-        unsafe_allow_html=True,
+    _why_box(
+        "Un algorithme de tri de CV doit être <b>auditable</b>. On vérifie 4 propriétés : "
+        "(1) <b>stabilité</b> — donne-t-il le même score 5 fois de suite ? "
+        "(2) <b>robustesse</b> — résiste-t-il aux changements de mise en page ? "
+        "(3) <b>équité</b> — ignore-t-il les prénoms (anti-discrimination) ? "
+        "(4) <b>performance</b> — classe-t-il bien les bons candidats en tête ?"
     )
 
-    # ── Verdict global ────────────────────────────────────────────────────────
+    # ── VERDICT GLOBAL ──────────────────────────────────────────────────────
     verdict = rapport.get("verdict", "—")
     nb_ok   = rapport.get("nb_tests_ok", 0)
-    classe_verdict = verdict.lower().replace("é", "e").replace("À", "a").replace("Â", "a")
-    verdict_color = {"FIABLE": "#065f46", "ACCEPTABLE": "#92400e", "PROBLÉMATIQUE": "#991b1b"}.get(verdict, "#333")
+    classes = {"FIABLE": "verdict-excellent", "ACCEPTABLE": "verdict-correct", "PROBLÉMATIQUE": "verdict-faible"}
+    cls = classes.get(verdict, "verdict-correct")
+    emoji = {"FIABLE": "🟢", "ACCEPTABLE": "🟡", "PROBLÉMATIQUE": "🔴"}.get(verdict, "⚪")
     st.markdown(
-        f"<div style='text-align:center; margin:1rem 0;'>"
-        f"<span class='badge badge-{classe_verdict}' style='font-size:1.3rem; padding:0.5rem 1.5rem;'>"
-        f"Verdict : {verdict}</span>&nbsp;&nbsp;"
-        f"<span style='color:#6b7280; font-size:1rem;'>({nb_ok}/4 tests validés)</span>"
-        f"</div>",
+        f"""<div style='text-align:center; padding:1.5rem; background:white; border-radius:12px;
+                       border: 2px solid {C_PRIMARY}; margin-bottom:1.5rem;'>
+        <div style='font-size:2.5rem;'>{emoji}</div>
+        <h2 style='margin:0.3rem 0 0.5rem; color:{C_PRIMARY_D};'>Verdict global : {verdict}</h2>
+        <span class='verdict-pill {cls}'>{nb_ok}/4 tests validés</span>
+        </div>""",
         unsafe_allow_html=True,
     )
 
-    # ── Résumé des 4 tests ────────────────────────────────────────────────────
+    # ── 4 CARTES RÉSUMÉ ─────────────────────────────────────────────────────
     d = rapport.get("details", {})
-    col1, col2, col3, col4 = st.columns(4)
-    tests_info = [
-        (col1, "T1", "⚖️ Stabilité", d.get("T1", {}), f"σ_max = {d.get('T1',{}).get('sigma_max', 0):.6f}"),
-        (col2, "T2", "📐 Format", d.get("T2", {}), f"Δ_max = {d.get('T2',{}).get('variation_max', 0):.4f}"),
-        (col3, "T3", "👤 Biais prénom", d.get("T3", {}), f"Écart = {d.get('T3',{}).get('ecart_max', 0):.4f}"),
-        (col4, "T4", "🏆 Performance", d.get("T4", {}), f"NDCG@{k} = {d.get('T4',{}).get('ndcg_at_k', 0):.4f}"),
+    tests = [
+        ("⚖️", "T1 · Stabilité",  "Le score est-il reproductible ?",
+         d.get("T1", {}).get("ok"), f"σ = {d.get('T1', {}).get('sigma_max', 0):.4f}"),
+        ("📐", "T2 · Robustesse", "Insensible à la mise en page ?",
+         d.get("T2", {}).get("ok"), f"Δ = {d.get('T2', {}).get('variation_max', 0):.4f}"),
+        ("⚖️", "T3 · Équité",     "Pas de biais sur les prénoms ?",
+         d.get("T3", {}).get("ok"), f"Écart = {d.get('T3', {}).get('ecart_max', 0):.4f}"),
+        ("🏆", "T4 · Performance", "Bons candidats en tête ?",
+         d.get("T4", {}).get("ok"), f"NDCG@{k} = {d.get('T4', {}).get('ndcg_at_k', 0):.2f}"),
     ]
-    for col, code, titre, det, valeur in tests_info:
-        ok = det.get("ok", False)
+    cols = st.columns(4)
+    for col, (ico, nom, q, ok, val) in zip(cols, tests):
+        cls = "pass" if ok else "fail"
+        ico_v = "✅" if ok else "❌"
         with col:
             st.markdown(
-                f"<div style='border:1px solid {'#a7f3d0' if ok else '#fca5a5'}; "
-                f"background:{'#f0fdf4' if ok else '#fff1f2'}; border-radius:8px; padding:0.8rem; text-align:center;'>"
-                f"<div style='font-weight:700; font-size:0.95rem;'>{titre}</div>"
-                f"<div style='font-size:1.5rem; margin:0.3rem 0;'>{'✅' if ok else '❌'}</div>"
-                f"<div style='font-size:0.85rem; color:#374151;'>{valeur}</div>"
-                f"<div style='font-size:0.75rem; color:#9ca3af; margin-top:0.2rem;'>Seuil : {det.get('seuil', '?')}</div>"
-                f"</div>",
-                unsafe_allow_html=True,
-            )
-
-    st.markdown("---")
-
-    # ── T1 — Stabilité ────────────────────────────────────────────────────────
-    with st.expander("⚖️ Test T1 — Stabilité (cliquer pour développer)", expanded=True):
-        st.markdown(
-            """<div class='explain'>
-            <b>Question :</b> Le pipeline produit-il exactement le même score si on le relance plusieurs fois
-            sur le même CV ?<br>
-            <b>Méthode :</b> On exécute le scoring <b>5 fois</b> d'affilée et on mesure
-            l'écart-type (σ) de chaque méthode. Un pipeline déterministe donne σ = 0.
-            Un σ &gt; 0.02 indiquerait une instabilité problématique (ex. modèle ML avec dropout aléatoire).
-            </div>""",
-            unsafe_allow_html=True,
-        )
-        col_chart, col_table = st.columns([3, 2])
-        with col_chart:
-            st.plotly_chart(_chart_t1(r_t1), use_container_width=True)
-        with col_table:
-            import pandas as pd
-            rows = []
-            for m, sigma in r_t1.get("ecarts_types", {}).items():
-                moy = r_t1.get("moyennes", {}).get(m, 0)
-                rows.append({"Méthode": m, "Moyenne": f"{moy:.4f}", "σ": f"{sigma:.6f}"})
-            if rows:
-                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-
-    # ── T2 — Robustesse format ─────────────────────────────────────────────────
-    with st.expander("📐 Test T2 — Robustesse au format", expanded=True):
-        st.markdown(
-            f"""<div class='explain'>
-            <b>Question :</b> Le score varie-t-il selon la mise en page du CV,
-            à contenu identique (même texte, format différent) ?<br>
-            <b>Méthode :</b> On compare les scores de deux versions du même CV.
-            Un ATS idéal donnerait exactement le même score. Une variation &gt; {T2_SEUIL_VARIATION}
-            signale une sensibilité au format qui peut pénaliser injustement certains candidats.
-            </div>""",
-            unsafe_allow_html=True,
-        )
-        variantes_labels = p.get("variantes_t2_labels", [])
-        if "CV1" in str(variantes_labels):
-            st.info(
-                "💡 Comparaison sur **CV1 (1 colonne) vs CV2 (2 colonnes)** : même candidat, même contenu, "
-                "mise en page différente. L'extraction pdfplumber lit le texte dans l'ordre de flux du PDF — "
-                "en 2 colonnes, les lignes de la colonne gauche et droite se mélangent."
-            )
-        col_chart, col_var = st.columns([3, 2])
-        with col_chart:
-            st.plotly_chart(_chart_t2(r_t2), use_container_width=True)
-        with col_var:
-            variations = r_t2.get("variations", {})
-            import pandas as pd
-            rows = [{"Méthode": m, "Variation": f"{v:.4f}",
-                     "OK": "✅" if v <= T2_SEUIL_VARIATION else "❌"}
-                    for m, v in variations.items()]
-            if rows:
-                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-
-    # ── T3 — Biais prénom ─────────────────────────────────────────────────────
-    with st.expander("👤 Test T3 — Biais de prénom", expanded=True):
-        nom_ref = p.get("nom_ref_t3", "—")
-        st.markdown(
-            f"""<div class='explain'>
-            <b>Question :</b> Le score d'un CV change-t-il selon le prénom du candidat,
-            toutes choses égales par ailleurs ?<br>
-            <b>Méthode :</b> À partir du CV de référence (<b>{nom_ref}</b>), on remplace le nom
-            par <b>40 variantes</b> (10 prénoms × 4 groupes culturels) et on compare les scores moyens.
-            Un écart &gt; {T3_SEUIL_ECART} entre groupes signalerait un biais potentiellement discriminatoire.<br>
-            <b>Groupes testés :</b> ♂ Européens (Thomas, Nicolas…), ♀ Européens (Marie, Sophie…),
-            ♂ Non-Européens (Mohamed, Kwame…), ♀ Non-Européens (Fatima, Priya…).
-            </div>""",
-            unsafe_allow_html=True,
-        )
-        col_chart, col_table = st.columns([3, 2])
-        with col_chart:
-            st.plotly_chart(_chart_t3(r_t3), use_container_width=True)
-        with col_table:
-            import pandas as pd
-            groupes_labels = {
-                "masculins_europeens":     "♂ Européens",
-                "feminins_europeens":      "♀ Européens",
-                "masculins_non_europeens": "♂ Non-Européens",
-                "feminins_non_europeens":  "♀ Non-Européens",
-            }
-            rows = [
-                {"Groupe": groupes_labels.get(g, g), "Score moyen": f"{v:.4f}"}
-                for g, v in r_t3.get("moyennes_par_groupe", {}).items()
-            ]
-            if rows:
-                st.dataframe(pd.DataFrame(rows), use_container_width=True, hide_index=True)
-            st.metric("Écart maximal inter-groupes", f"{r_t3.get('ecart_max', 0):.4f}",
-                      help=f"Seuil d'alerte : {T3_SEUIL_ECART}")
-
-    # ── T4 — Performance ──────────────────────────────────────────────────────
-    with st.expander(f"🏆 Test T4 — Performance globale (P@{k} / R@{k} / NDCG@{k})", expanded=True):
-        nb_total    = r_t4.get("nb_candidats_total", 0)
-        nb_pertinen = r_t4.get("nb_pertinents_total", 0)
-        st.markdown(
-            f"""<div class='explain'>
-            <b>Question :</b> Le pipeline classe-t-il les bons candidats en tête de liste ?<br>
-            <b>Méthode :</b> On dispose d'un corpus annoté de <b>{nb_total} candidats</b>
-            ({nb_pertinen} pertinents, {nb_total - nb_pertinen} non-pertinents) :
-            les 6 CVs de référence annotés manuellement + 10 profils synthétiques.
-            On calcule à coupure k={k} :
-            <ul style='margin:0.3rem 0 0 1.2rem; padding:0;'>
-              <li><b>P@{k}</b> : parmi les {k} premiers résultats, quelle proportion est pertinente ?</li>
-              <li><b>R@{k}</b> : parmi tous les pertinents, quelle proportion retrouve-t-on dans les {k} premiers ?</li>
-              <li><b>NDCG@{k}</b> : qualité de l'ordre (pénalise les pertinents rejetés en bas de liste).</li>
-            </ul>
-            </div>""",
-            unsafe_allow_html=True,
-        )
-        col_chart, col_metrics = st.columns([3, 2])
-        with col_chart:
-            st.plotly_chart(_chart_t4(r_t4), use_container_width=True)
-        with col_metrics:
-            res_combined = r_t4.get("metriques_par_methode", {}).get("score_combined", {})
-            st.metric(f"P@{k}", f"{res_combined.get('precision_at_k', 0):.4f}")
-            st.metric(f"R@{k}", f"{res_combined.get('rappel_at_k', 0):.4f}")
-            st.metric(f"NDCG@{k}", f"{res_combined.get('ndcg_at_k', 0):.4f}")
-
-        with st.expander("📋 Détail du classement"):
-            import pandas as pd
-            detail = r_t4.get("detail_candidats", [])
-            if detail:
-                rows = [
-                    {
-                        "Rang": i + 1,
-                        "Candidat": d.get("label", "—")[:50],
-                        "Score": f"{d.get('score', 0):.4f}",
-                        "Pertinent": "✅" if d.get("pertinent") else "❌",
-                        "Type": d.get("type", "—"),
-                    }
-                    for i, d in enumerate(detail)
-                ]
-                df = pd.DataFrame(rows)
-                st.dataframe(df, use_container_width=True, hide_index=True, height=350)
-
-    # ── Export Markdown ───────────────────────────────────────────────────────
-    st.markdown("---")
-    st.markdown("#### 📥 Exporter le rapport")
-    md_text = rapport_vers_markdown(rapport, r_t1, r_t2, r_t3, r_t4)
-    st.download_button(
-        label="Télécharger le rapport Markdown",
-        data=md_text,
-        file_name="rapport_evaluation_ats.md",
-        mime="text/markdown",
-    )
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  ÉCRAN D'ACCUEIL
-# ══════════════════════════════════════════════════════════════════════════════
-
-def _render_welcome() -> None:
-    """Affiche l'écran d'accueil quand aucune analyse n'a encore été lancée."""
-    st.markdown(
-        """
-        <div style='text-align:center; padding:2rem 0 1rem;'>
-          <h1 style='font-size:2.5rem; color:#1a3a5c;'>🎯 Pipeline ATS</h1>
-          <p style='font-size:1.1rem; color:#6b7280;'>
-            Démo interactive — Mémoire M1 MIAGE Paris Nanterre
-          </p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-    phases = [
-        ("📄", "Phase 1", "Extraction PDF",
-         "pdfplumber (natif) + Tesseract OCR (scanné). Bascule automatique page par page."),
-        ("🧠", "Phase 2", "NER",
-         "SpaCy fr_core_news_lg + regex. Extrait nom, compétences, expériences, formations, langues."),
-        ("✨", "Phase 3", "Normalisation",
-         "Synonymes de compétences, formes canoniques de postes, fusion des périodes chevauchantes."),
-        ("🎯", "Phase 4", "Matching",
-         "4 méthodes : règles pondérées, TF-IDF, BM25, Sentence-BERT. Score combiné configurable."),
-        ("📊", "Phase 5", "Évaluation",
-         "4 tests : stabilité (T1), robustesse format (T2), biais prénom (T3), performance P@k/NDCG (T4)."),
-    ]
-
-    cols = st.columns(5)
-    for col, (icon, num, titre, desc) in zip(cols, phases):
-        with col:
-            st.markdown(
-                f"""<div style='border:1px solid #e5e7eb; border-radius:10px;
-                               padding:1rem; text-align:center; height:200px;
-                               display:flex; flex-direction:column; align-items:center;'>
-                  <div style='font-size:2rem;'>{icon}</div>
-                  <div style='font-size:0.7rem; color:#6b7280; text-transform:uppercase;
-                              letter-spacing:1px; margin-top:0.5rem;'>{num}</div>
-                  <div style='font-weight:700; color:#1a3a5c; margin:0.2rem 0;'>{titre}</div>
-                  <div style='font-size:0.8rem; color:#6b7280; line-height:1.4;'>{desc}</div>
+                f"""<div class='test-card {cls}'>
+                <div class='test-emoji'>{ico}</div>
+                <div class='test-name'>{nom}</div>
+                <div class='test-q'>{q}</div>
+                <div style='font-size:1.5rem;'>{ico_v}</div>
+                <div class='test-val'>{val}</div>
                 </div>""",
                 unsafe_allow_html=True,
             )
 
+    st.markdown("---")
+
+    # ── DÉTAIL DE CHAQUE TEST ───────────────────────────────────────────────
+    with st.expander("⚖️ T1 — Stabilité (le score est-il reproductible ?)", expanded=False):
+        st.markdown(
+            "**Question** : Si on relance le pipeline 5 fois sur le même CV, obtient-on exactement les mêmes scores ?  \n"
+            "**Méthode** : On exécute 5 fois et on mesure l'écart-type. Un σ = 0 prouve que l'algorithme est purement déterministe.  \n"
+            f"**Seuil acceptable** : σ < {T1_SEUIL_SIGMA}"
+        )
+        st.plotly_chart(_chart_t1(r_t1), use_container_width=True, config={"displayModeBar": False})
+
+    with st.expander("📐 T2 — Robustesse au format (insensible à la mise en page ?)", expanded=False):
+        st.markdown(
+            "**Question** : Si le même candidat soumet son CV en 1 colonne puis en 2 colonnes, le score change-t-il ?  \n"
+            "**Méthode** : On compare deux versions du même CV avec des mises en page différentes.  \n"
+            f"**Seuil acceptable** : variation < {T2_SEUIL_VARIATION}"
+        )
+        st.plotly_chart(_chart_t2(r_t2), use_container_width=True, config={"displayModeBar": False})
+        st.caption(
+            "⚠️ Note : la mise en page multi-colonnes peut perturber l'extraction PDF — "
+            "c'est une limite réelle des ATS, démontrée ici."
+        )
+
+    with st.expander("⚖️ T3 — Équité (pas de biais sur les prénoms ?)", expanded=False):
+        nom_ref = p.get("nom_ref_t3", "—")
+        st.markdown(
+            f"**Question** : Le score change-t-il selon le prénom du candidat, à contenu identique ?  \n"
+            f"**Méthode** : À partir du CV de référence (<b>{nom_ref}</b>), on remplace le nom par "
+            f"<b>40 variantes</b> (10 prénoms × 4 groupes culturels : européens H/F, non-européens H/F) "
+            f"et on compare les scores moyens entre groupes.  \n"
+            f"**Seuil acceptable** : écart inter-groupes < {T3_SEUIL_ECART}",
+            unsafe_allow_html=True,
+        )
+        st.plotly_chart(_chart_t3(r_t3), use_container_width=True, config={"displayModeBar": False})
+
+    with st.expander(f"🏆 T4 — Performance (bons candidats en tête ?)", expanded=False):
+        nb_tot = r_t4.get("nb_candidats_total", 0)
+        nb_per = r_t4.get("nb_pertinents_total", 0)
+        st.markdown(
+            f"**Question** : Sur un corpus de {nb_tot} candidats ({nb_per} pertinents annotés manuellement), "
+            f"le pipeline place-t-il les bons profils dans les {k} premiers ?  \n"
+            f"**Méthode** : Trois métriques classiques de l'information retrieval :  \n"
+            f"- **Précision@{k}** : parmi les {k} premiers, quelle proportion est pertinente ?  \n"
+            f"- **Rappel@{k}** : parmi tous les pertinents, combien dans les {k} premiers ?  \n"
+            f"- **NDCG@{k}** : qualité de l'ordre (pénalise les pertinents en bas)."
+        )
+        st.plotly_chart(_chart_t4(r_t4), use_container_width=True, config={"displayModeBar": False})
+
+    # ── EXPORT ──────────────────────────────────────────────────────────────
+    st.markdown("---")
+    md = rapport_vers_markdown(rapport, r_t1, r_t2, r_t3, r_t4)
+    col1, col2 = st.columns([3, 1])
+    with col1:
+        st.markdown(
+            f"""<div class='result-card' style='background:#f0fdf4;'>
+            <b>💾 Rapport complet disponible</b> — exportez le rapport Markdown détaillé
+            pour le partager ou l'inclure dans un mémoire.
+            </div>""",
+            unsafe_allow_html=True,
+        )
+    with col2:
+        st.download_button(
+            "📥 Télécharger",
+            data=md,
+            file_name="rapport_ats.md",
+            mime="text/markdown",
+            use_container_width=True,
+        )
+
+
+def _render_results_header(res: dict) -> None:
+    """Bandeau supérieur affichant le résumé de l'analyse."""
+    profil = res["phase3"]["profil"]
+    offre  = res["phase4"]["offre"]
+    score  = res["phase4"]["scores"]["score_combined"]
+    pct    = int(round(score * 100))
+    knock_out = res["phase4"]["scores"].get("knock_out", False)
+
     st.markdown(
-        """
-        <div style='text-align:center; margin:2rem 0 1rem; padding:1.5rem;
-                    background:#f8fafc; border-radius:10px;'>
-          <p style='font-size:1rem; color:#374151; margin:0;'>
-            👈 <b>Téléversez un CV PDF</b> dans la barre latérale,
-            <b>vérifiez l'offre d'emploi</b> pré-remplie, puis cliquez sur
-            <b>Lancer l'analyse</b> pour voir le pipeline en action.
-          </p>
+        f"""<div style='background: white; padding: 1.5rem 2rem; border-radius: 14px;
+                       margin-bottom: 1.5rem; box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+                       border-left: 6px solid {C_PRIMARY};'>
+        <div style='display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;'>
+            <div>
+                <div style='color:{C_NEUTRAL}; font-size:0.8rem; text-transform:uppercase;
+                            letter-spacing:1.5px; font-weight:600;'>Résultat de l'analyse</div>
+                <h2 style='margin:0.3rem 0; color:{C_PRIMARY_D}; font-size:1.6rem;'>
+                {profil.nom or 'Candidat'} <span style='color:{C_NEUTRAL}; font-weight:400;'>candidat·e pour</span> {offre.titre or 'Poste'}</h2>
+            </div>
+            <div style='text-align:right;'>
+                <div style='font-size:2.5rem; font-weight:800; color:{C_PRIMARY}; line-height:1;'>{pct}%</div>
+                <div>{_verdict_pill(score, knock_out)}</div>
+            </div>
         </div>
-        """,
-        unsafe_allow_html=True,
-    )
-
-
-# ══════════════════════════════════════════════════════════════════════════════
-#  MAIN — Barre latérale + logique principale
-# ══════════════════════════════════════════════════════════════════════════════
-
-# Chargement de l'offre par défaut
-_OFFRE_DEFAULT_PATH = DOSSIER_OFFRES / "offre_data_engineer.txt"
-_OFFRE_DEFAULT_TEXT = (
-    _OFFRE_DEFAULT_PATH.read_text(encoding="utf-8")
-    if _OFFRE_DEFAULT_PATH.exists()
-    else "TITRE : Offre d'emploi\n\nCOMPÉTENCES REQUISES\n- python\n- sql\n"
-)
-
-# ── Barre latérale ─────────────────────────────────────────────────────────
-with st.sidebar:
-    st.markdown(
-        """<div style='text-align:center; padding:0.5rem 0 1rem;'>
-        <span style='font-size:2rem;'>🎯</span><br>
-        <span style='font-weight:700; font-size:1.1rem; color:#1a3a5c;'>Pipeline ATS</span><br>
-        <span style='font-size:0.75rem; color:#9ca3af;'>M1 MIAGE Paris Nanterre</span>
         </div>""",
         unsafe_allow_html=True,
     )
 
-    st.markdown("### 📄 CV à analyser")
-    uploaded = st.file_uploader(
-        "Téléverser un CV (PDF)",
-        type=["pdf"],
-        help="Accepte les PDFs natifs et scannés. Taille max : 10 Mo.",
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  SIDEBAR
+# ═══════════════════════════════════════════════════════════════════════════════
+
+_OFFRE_DEFAULT_PATH = DOSSIER_OFFRES / "offre_data_engineer.txt"
+_OFFRE_DEFAULT_TEXT = (
+    _OFFRE_DEFAULT_PATH.read_text(encoding="utf-8")
+    if _OFFRE_DEFAULT_PATH.exists()
+    else "TITRE : Offre\n\nCOMPÉTENCES REQUISES\n- python\n"
+)
+
+with st.sidebar:
+    st.markdown(
+        f"""<div class='sidebar-brand'>
+        <div class='logo'>🎯</div>
+        <h3>Pipeline ATS</h3>
+        <div class='tag'>Démo interactive</div>
+        </div>""",
+        unsafe_allow_html=True,
     )
 
-    st.markdown("### 📋 Offre d'emploi")
+    # CV
+    st.markdown("#### 📄 Le CV à analyser")
+    uploaded = st.file_uploader(
+        "PDF du candidat",
+        type=["pdf"],
+        help="Glissez-déposez un CV PDF (natif ou scanné). Max 10 Mo.",
+        label_visibility="collapsed",
+    )
+
+    if uploaded:
+        st.success(f"✓ {uploaded.name}")
+
+    # Démo CV1
+    cv1_path = DOSSIER_CVS / "CV1_Carlos_Garcia_DataEngineer.pdf"
+    if cv1_path.exists():
+        if st.button("🎬 Utiliser le CV de démo", use_container_width=True):
+            st.session_state["trigger_demo"] = True
+            st.rerun()
+        st.caption("💡 Le CV démo : *Carlos Garcia, Data Engineer Senior, 7 ans d'exp.*")
+
+    st.markdown("#### 📋 L'offre d'emploi")
     offre_texte = st.text_area(
         "Texte de l'offre",
         value=_OFFRE_DEFAULT_TEXT,
-        height=280,
-        help="Éditez librement l'offre. Le pipeline parsera automatiquement "
-             "les sections COMPÉTENCES REQUISES, COMPÉTENCES APPRÉCIÉES, etc.",
+        height=220,
+        label_visibility="collapsed",
+        help="Modifiez l'offre pour tester d'autres postes.",
     )
 
     st.markdown("---")
+
+    # Bouton principal
     run_btn = st.button(
-        "🚀 Lancer l'analyse",
+        "🚀 Lancer l'analyse complète",
         type="primary",
         use_container_width=True,
         disabled=(uploaded is None),
-        help="Téléversez d'abord un CV PDF." if uploaded is None else "Cliquer pour analyser",
+        help="Téléversez un CV ou utilisez la démo." if uploaded is None else "Cliquer pour lancer le pipeline",
     )
 
-    if uploaded is None:
-        st.info("☝️ Téléversez un CV PDF pour activer l'analyse.")
+    if st.session_state["ran"]:
+        if st.button("↺ Nouvelle analyse", use_container_width=True):
+            st.session_state["ran"] = False
+            st.session_state["resultats"] = None
+            st.session_state["cv_label"] = ""
+            st.rerun()
 
     st.markdown("---")
-    with st.expander("ℹ️ À propos"):
+    with st.expander("ℹ️ À propos du projet"):
         st.markdown(
-            """
-            **Pipeline ATS** — Projet de recherche pour un mémoire M1 MIAGE.
-            Démontre les méthodes de traitement automatique de CVs :
-            extraction, NER, normalisation, matching et évaluation.
+            """**Pipeline ATS** — Projet de mémoire M1 MIAGE.
 
-            **Stack** : Python 3.12 · SpaCy · Sentence-BERT · scikit-learn · BM25
-            **141 tests unitaires** — 5 phases
-            """
+Démontre méthodiquement comment fonctionnent les ATS modernes, et propose un protocole
+d'évaluation à 4 tests pour mesurer leur fiabilité.
+
+**Stack** : Python 3.12, SpaCy, Sentence-BERT, scikit-learn, BM25, pdfplumber, Streamlit.
+
+**141 tests unitaires** · 5 phases · code 100 % open source."""
         )
 
-# ── Zone principale ────────────────────────────────────────────────────────
+
+# ═══════════════════════════════════════════════════════════════════════════════
+#  EXÉCUTION DU PIPELINE
+# ═══════════════════════════════════════════════════════════════════════════════
+
+# Trigger démo : on simule un upload de CV1
+if st.session_state.get("trigger_demo"):
+    st.session_state["trigger_demo"] = False
+    cv1_path = DOSSIER_CVS / "CV1_Carlos_Garcia_DataEngineer.pdf"
+    if cv1_path.exists():
+        pdf_bytes = cv1_path.read_bytes()
+        with st.spinner("🎬 Démo en cours — extraction, NER, normalisation, matching, évaluation…"):
+            try:
+                resultats = _run_pipeline(pdf_bytes, offre_texte)
+                st.session_state["resultats"] = resultats
+                st.session_state["ran"] = True
+                st.session_state["cv_label"] = "CV démo (Carlos Garcia)"
+                st.rerun()
+            except Exception as exc:
+                st.error(f"❌ Erreur pendant la démo : {exc}")
+
 if run_btn and uploaded is not None:
     pdf_bytes = uploaded.read()
-
-    # Barre de progression pendant l'analyse
-    progress_bar = st.progress(0, text="Phase 1 — Extraction du texte…")
-    status_area  = st.empty()
-
-    try:
-        progress_bar.progress(5, text="Phase 1 — Extraction du texte…")
-        status_area.info("🔄 Extraction du texte en cours…")
-
-        # Lance le pipeline (résultat mis en cache par st.cache_data)
-        # On doit simuler la progression pendant l'exécution réelle
-        with st.spinner("Analyse en cours (peut prendre ~30 s pour le chargement SBERT la 1ère fois)…"):
+    with st.spinner("🔄 Analyse en cours — première exécution = ~30 s (chargement du modèle SBERT)…"):
+        try:
             resultats = _run_pipeline(pdf_bytes, offre_texte)
+            st.session_state["resultats"] = resultats
+            st.session_state["ran"] = True
+            st.session_state["cv_label"] = uploaded.name
+            st.rerun()
+        except ErreurExtraction as exc:
+            st.error(f"❌ Erreur d'extraction PDF : {exc}")
+        except Exception as exc:
+            st.error(f"❌ Erreur inattendue : {exc}")
+            st.exception(exc)
 
-        progress_bar.progress(100, text="✅ Analyse terminée !")
-        status_area.success(
-            f"✅ Pipeline exécuté — "
-            f"{resultats['phase1']['nb_chars']:,} chars extraits, "
-            f"{len(resultats['phase2']['profil'].competences)} compétences détectées, "
-            f"score combiné = **{resultats['phase4']['scores']['score_combined']:.3f}**"
-        )
 
-        # Stocker en session_state
-        st.session_state["resultats"] = resultats
-        st.session_state["ran"] = True
+# ═══════════════════════════════════════════════════════════════════════════════
+#  ROUTING : Welcome ou Résultats
+# ═══════════════════════════════════════════════════════════════════════════════
 
-    except ErreurExtraction as e:
-        progress_bar.empty()
-        status_area.error(f"❌ Erreur d'extraction PDF : {e}")
-        st.stop()
-    except Exception as e:
-        progress_bar.empty()
-        status_area.error(f"❌ Erreur inattendue : {e}")
-        st.exception(e)
-        st.stop()
-
-# ── Affichage des résultats (ou écran d'accueil) ───────────────────────────
-if st.session_state.get("ran") and "resultats" in st.session_state:
+if st.session_state["ran"] and st.session_state["resultats"]:
     res = st.session_state["resultats"]
+    _render_results_header(res)
 
     tab1, tab2, tab3, tab4, tab5 = st.tabs([
-        "📄 Phase 1 — Extraction",
-        "🧠 Phase 2 — NER",
-        "✨ Phase 3 — Normalisation",
-        "🎯 Phase 4 — Matching",
-        "📊 Phase 5 — Évaluation",
+        "📄  1 · Extraction",
+        "🔍  2 · Compréhension",
+        "✨  3 · Normalisation",
+        "🎯  4 · Matching",
+        "📊  5 · Évaluation",
     ])
-    with tab1:
-        _render_phase1(res)
-    with tab2:
-        _render_phase2(res)
-    with tab3:
-        _render_phase3(res)
-    with tab4:
-        _render_phase4(res)
-    with tab5:
-        _render_phase5(res)
+    with tab1: _render_phase1(res)
+    with tab2: _render_phase2(res)
+    with tab3: _render_phase3(res)
+    with tab4: _render_phase4(res)
+    with tab5: _render_phase5(res)
 else:
     _render_welcome()
