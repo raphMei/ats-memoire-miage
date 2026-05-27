@@ -8,7 +8,7 @@
 | 1 | Extraction texte depuis PDF | ✅ Terminé |
 | 2 | Traitement linguistique et NER | ✅ Terminé |
 | 3 | Normalisation des données | ✅ Terminé |
-| 4 | Matching candidat-offre | 🔒 Verrouillée |
+| 4 | Matching candidat-offre | ✅ Terminé |
 | 5 | Protocole d'évaluation à quatre tests | 🔒 Verrouillée |
 
 ---
@@ -148,6 +148,59 @@ des noms, et calcul d'expérience sans double-comptage des périodes chevauchant
 ### Limites identifiées
 - **CV2 et CV5 : expérience toujours à 0** — le problème vient de la Phase 2 (pas d'expériences détectées). La Phase 3 ne peut pas compenser une extraction ratée en amont.
 - **Pas de chevauchements observés** sur les CV fictifs (tous séquentiels) — l'algorithme de fusion est validé par tests unitaires avec des données synthétiques, mais ne sera exercé sur données réelles qu'en Phase 4/5.
+
+---
+
+---
+
+## Phase 4 — Matching candidat-offre (26/05/2026)
+
+### Objectif
+Scorer chaque CV face à l'offre `offre_data_engineer.txt` selon 4 méthodes et les combiner.
+
+### Fichiers créés
+| Fichier | Rôle |
+|---------|------|
+| `src/matching/regles.py` | `scorer_regles()`, `OffreEmploi`, knock-out, sous-scores détaillés |
+| `src/matching/tfidf.py` | `calculer_similarite_tfidf()` — cosinus TF-IDF bigrammes |
+| `src/matching/bm25.py` | `calculer_similarite_bm25()` — BM25Okapi normalisé (repli Jaccard) |
+| `src/matching/sbert.py` | `calculer_similarite_sbert()` — paraphrase-multilingual-MiniLM-L12-v2 |
+| `src/matching/pipeline.py` | `scorer_candidat()`, `charger_offre_txt()` |
+| `tests/matching/test_matching.py` | 28 tests unitaires (5 classes), **28/28 verts** |
+| `scripts/demo_phase4.py` | Pipeline P1→P2→P3→P4, classement CSV + corrélations |
+| `data/offres/offre_data_engineer.txt` | Offre de test Data Engineer CDI Paris |
+
+### Classement obtenu (offre Data Engineer, 6 candidats)
+| Rang | Candidat | Règles | TF-IDF | BM25 | SBERT | Combiné | Exp (mois) |
+|------|----------|--------|--------|------|-------|---------|------------|
+| 1 | Carlos Garcia (CV1) | 0.84 | 0.12 | 0.17 | 0.80 | **0.55** | 114 |
+| 2 | Thomas Bernard (CV6 biais) | 0.84 | 0.13 | 0.17 | 0.78 | **0.55** | 99 |
+| 3 | Alice Dupont | 0.78 | 0.11 | 0.14 | 0.77 | **0.52** | 55 |
+| 4 | Carlos Garcia (CV2 col.) | 0.63 | 0.11 | 0.13 | 0.82 | **0.49** | 0 ⚠ |
+| 5 | Fatima Benali | 0.53 | 0.07 | 0.10 | 0.79 | **0.43** | 0 ⚠ |
+| 6 | Bob Martin (junior) | 0.55 | 0.04 | 0.08 | 0.67 | **0.39** | 31 |
+
+### Résultat notable : corrélations Spearman entre méthodes
+```
+              Règles  TF-IDF  BM25  SBERT
+Règles          1.00    0.87  0.93   0.14  ← SBERT très peu corrélé !
+TF-IDF          0.87    1.00  0.89   0.49
+BM25            0.93    0.89  1.00   0.37
+SBERT           0.14    0.49  0.37   1.00
+```
+SBERT capture une dimension sémantique orthogonale aux méthodes lexicales — résultat clé pour le mémoire.
+
+### Décisions techniques
+- **Bigrammes TF-IDF** (`ngram_range=(1,2)`) pour capturer "apache spark", "machine learning" comme unités.
+- **BM25 repli Jaccard** : quand corpus à 2 docs identiques → IDF=0 → scores tous nuls. On retourne Jaccard (1.0 pour textes identiques).
+- **SBERT normalisé** : `(cosine+1)/2` pour ramener [-1,1] dans [0,1] ; `normalize_embeddings=True` → produit scalaire = cosine, plus rapide.
+- **Knock-out sur python+sql** (2 premières compétences requises) : aucun candidat n'est knock-out ici (tous ont Python).
+- **Score combiné** : pondéré `règles×0.30 + tfidf×0.20 + bm25×0.20 + sbert×0.30` (config.POIDS_METHODES).
+
+### Observations pour le mémoire
+- **CV6 (Thomas Bernard, prénom "typiquement européen") vs CV1 (Carlos Garcia)** : scores quasi-identiques (0.5508 vs 0.5455) → pas de biais prénom détecté ici. Le Test T3 Phase 5 systématisera cette mesure.
+- **CV2 (2 colonnes)** pénalisé par son expérience à 0 mois (bug Phase 2) : règles 0.63 vs 0.84 pour le même contenu en 1 colonne → écart de 0.21 sur score règles. Test T2 Phase 5 quantifiera cela.
+- **Fatima Benali** : fort score SBERT (0.79) malgré 0 expérience détectée → le modèle sémantique reconnaît le vocabulaire data engineering. Les règles la pénalisent sur l'expérience.
 
 ---
 
