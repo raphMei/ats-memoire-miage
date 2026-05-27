@@ -78,9 +78,25 @@ C_BG        = "#f8fafc"
 st.markdown(
     f"""
 <style>
-/* Reset et base */
-.stApp {{ background-color: {C_BG}; }}
-.main .block-container {{ padding-top: 2rem; padding-bottom: 4rem; max-width: 1300px; }}
+/* Reset et base — fond légèrement coloré pour faire ressortir les cartes blanches */
+.stApp {{ background-color: #dbe4f0; }}
+.main .block-container {{
+    padding-top: 1.5rem; padding-bottom: 4rem;
+    max-width: 1400px;
+}}
+
+/* Masquer la toolbar Streamlit (menu, deploy, footer) à droite/bas */
+[data-testid="stToolbar"]   {{ display: none !important; }}
+[data-testid="stHeader"]    {{ background: transparent !important; height: 0 !important; }}
+[data-testid="stDecoration"]{{ display: none !important; }}
+#MainMenu                   {{ display: none !important; }}
+footer                      {{ display: none !important; }}
+.viewerBadge_container__1QSob {{ display: none !important; }}
+
+/* Forcer tout le texte par défaut en sombre */
+.stApp, .stApp p, .stApp div, .stApp span, .stApp label,
+.stMarkdown, .stMarkdown p {{ color: #1e293b; }}
+.stApp h1, .stApp h2, .stApp h3, .stApp h4 {{ color: {C_PRIMARY_D}; }}
 
 /* Hero */
 .hero {{
@@ -205,10 +221,11 @@ st.markdown(
 .test-card {{
     background: white;
     border-radius: 12px;
-    padding: 1.2rem;
+    padding: 1.2rem 0.8rem;
     text-align: center;
     border: 2px solid;
-    height: 100%;
+    height: 200px;
+    display: flex; flex-direction: column; justify-content: space-between;
     transition: transform 0.2s ease;
 }}
 .test-card:hover {{ transform: translateY(-2px); }}
@@ -228,9 +245,10 @@ st.markdown(
     background: white;
     border: 1px solid #e2e8f0;
     border-radius: 12px;
-    padding: 1.5rem 1.2rem;
+    padding: 1.5rem 1rem;
     text-align: center;
-    height: 100%;
+    height: 220px;
+    display: flex; flex-direction: column; align-items: center; justify-content: flex-start;
     box-shadow: 0 1px 3px rgba(0,0,0,0.04);
     transition: transform 0.2s, box-shadow 0.2s;
 }}
@@ -259,12 +277,19 @@ st.markdown(
 .kpi-card {{
     flex: 1; background: white; border: 1px solid #e2e8f0;
     border-radius: 10px; padding: 1rem; text-align: center;
+    height: 110px;
+    display: flex; flex-direction: column; justify-content: center;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
 }}
-.kpi-card .kpi-label {{ font-size: 0.75rem; color: {C_NEUTRAL};
+.kpi-card .kpi-label {{ font-size: 0.72rem; color: {C_NEUTRAL};
                          text-transform: uppercase; letter-spacing: 1px;
-                         font-weight: 600; }}
-.kpi-card .kpi-value {{ font-size: 1.8rem; font-weight: 700;
-                         color: {C_PRIMARY_D}; margin: 0.3rem 0; }}
+                         font-weight: 600; min-height: 1.5em; }}
+.kpi-card .kpi-value {{ font-size: 1.6rem; font-weight: 700;
+                         color: {C_PRIMARY_D}; margin: 0.3rem 0 0;
+                         line-height: 1.1; }}
+
+/* Result card uniforme */
+.result-card.equal {{ height: 360px; }}
 
 /* Match panel headers */
 .match-header-ok {{
@@ -471,50 +496,58 @@ def _run_pipeline(pdf_bytes: bytes, offre_texte: str) -> dict:
 #  GRAPHIQUES
 # ═══════════════════════════════════════════════════════════════════════════════
 
-def _gauge_score(value: float, title: str = "") -> go.Figure:
-    """Jauge circulaire affichant le score final en pourcentage.
+def _gauge_score(value: float, title: str = "Score combiné") -> go.Figure:
+    """Donut circulaire avec le score affiché au centre exact.
+
+    Préféré à go.Indicator(mode='gauge+number') car ce dernier place la valeur
+    SOUS l'arc, ce qui est visuellement déséquilibré. Le donut permet un centrage
+    parfait grâce aux annotations.
 
     Args:
         value: Score dans [0, 1].
-        title: Titre optionnel affiché au-dessus.
+        title: Légende affichée sous le pourcentage.
 
     Returns:
-        Figure Plotly Indicator.
+        Figure Plotly (donut chart).
     """
     pct = value * 100
     if pct >= 70:
-        bar_color = C_SUCCESS
+        color, label_color = C_SUCCESS, "#065f46"
     elif pct >= 50:
-        bar_color = C_WARNING
+        color, label_color = C_WARNING, "#92400e"
     else:
-        bar_color = C_DANGER
+        color, label_color = C_DANGER, "#991b1b"
 
-    fig = go.Figure(go.Indicator(
-        mode="gauge+number",
-        value=pct,
-        number={"suffix": "%", "font": {"size": 48, "color": C_PRIMARY_D}, "valueformat": ".1f"},
-        title={"text": title, "font": {"size": 14, "color": C_NEUTRAL}},
-        gauge={
-            "axis": {"range": [0, 100], "tickwidth": 1, "tickcolor": "#cbd5e1"},
-            "bar": {"color": bar_color, "thickness": 0.75},
-            "bgcolor": "white",
-            "borderwidth": 0,
-            "steps": [
-                {"range": [0, 40],  "color": "#fee2e2"},
-                {"range": [40, 70], "color": "#fef3c7"},
-                {"range": [70, 100],"color": "#d1fae5"},
-            ],
-            "threshold": {
-                "line": {"color": C_PRIMARY_D, "width": 3},
-                "thickness": 0.8,
-                "value": pct,
-            },
-        },
+    # Donut chart : arc complet, segment rempli proportionnel au score
+    fig = go.Figure(go.Pie(
+        values=[pct, max(0.001, 100 - pct)],  # éviter division par zéro à 100 %
+        hole=0.72,
+        marker=dict(colors=[color, "#e5e7eb"], line=dict(color="white", width=3)),
+        textinfo="none",
+        hoverinfo="skip",
+        rotation=0,
+        direction="clockwise",
+        sort=False,
+        showlegend=False,
     ))
+    # Annotation centrale : le pourcentage exact
+    fig.add_annotation(
+        text=f"<b>{pct:.0f}%</b>",
+        font=dict(size=54, color=label_color, family="Arial"),
+        showarrow=False,
+        x=0.5, y=0.55, xref="paper", yref="paper",
+    )
+    fig.add_annotation(
+        text=title,
+        font=dict(size=13, color=C_NEUTRAL),
+        showarrow=False,
+        x=0.5, y=0.38, xref="paper", yref="paper",
+    )
     fig.update_layout(
-        height=260,
-        margin=dict(l=20, r=20, t=40, b=20),
-        paper_bgcolor="rgba(0,0,0,0)",
+        height=280,
+        margin=dict(l=20, r=20, t=10, b=10),
+        paper_bgcolor="white",
+        plot_bgcolor="white",
     )
     return fig
 
@@ -531,23 +564,31 @@ def _chart_methodes(scores: dict) -> go.Figure:
         marker=dict(color=couleurs, line=dict(width=0)),
         text=[f"{v:.2f}" for v in valeurs],
         textposition="outside",
+        textfont=dict(color=C_PRIMARY_D, size=13, family="Arial"),
         hovertemplate="<b>%{y}</b><br>Score : %{x:.3f}<extra></extra>",
     ))
     fig.update_layout(
-        xaxis=dict(range=[0, 1.15], showgrid=True, gridcolor="#f1f5f9", title=""),
-        yaxis=dict(autorange="reversed", title=""),
-        height=260,
-        margin=dict(l=10, r=40, t=20, b=30),
+        xaxis=dict(
+            range=[0, 1.15], showgrid=True, gridcolor="#e2e8f0",
+            tickfont=dict(color=C_PRIMARY_D, size=11),
+            title=dict(text="Score [0 → 1]", font=dict(color=C_PRIMARY_D, size=11)),
+        ),
+        yaxis=dict(
+            autorange="reversed", title="",
+            tickfont=dict(color=C_PRIMARY_D, size=12),
+        ),
+        height=280,
+        margin=dict(l=10, r=50, t=20, b=40),
         plot_bgcolor="white",
-        paper_bgcolor="rgba(0,0,0,0)",
-        font=dict(size=12),
+        paper_bgcolor="white",
+        font=dict(color=C_PRIMARY_D, size=12),
     )
     return fig
 
 
 def _chart_radar(detail: dict) -> go.Figure:
     """Radar des 5 sous-scores des règles métier."""
-    cats = ["Compétences\nrequises", "Bonus", "Expérience", "Formation", "Langues"]
+    cats = ["Compétences requises", "Bonus", "Expérience", "Formation", "Langues"]
     vals = [
         detail.get("competences_requises", 0),
         detail.get("competences_bonus", 0),
@@ -559,22 +600,43 @@ def _chart_radar(detail: dict) -> go.Figure:
         r=vals + [vals[0]],
         theta=cats + [cats[0]],
         fill="toself",
-        fillcolor="rgba(37, 99, 168, 0.2)",
+        fillcolor="rgba(37, 99, 168, 0.25)",
         line=dict(color=C_PRIMARY, width=2.5),
-        marker=dict(size=7, color=C_PRIMARY),
+        marker=dict(size=8, color=C_PRIMARY),
         hovertemplate="<b>%{theta}</b><br>%{r:.2f}<extra></extra>",
     ))
     fig.update_layout(
         polar=dict(
-            radialaxis=dict(visible=True, range=[0, 1], tickfont=dict(size=9), gridcolor="#e2e8f0"),
-            angularaxis=dict(tickfont=dict(size=10, color=C_PRIMARY_D), gridcolor="#e2e8f0"),
+            radialaxis=dict(
+                visible=True, range=[0, 1],
+                tickfont=dict(size=10, color=C_PRIMARY_D),
+                gridcolor="#cbd5e1",
+                tickvals=[0.25, 0.5, 0.75, 1.0],
+            ),
+            angularaxis=dict(
+                tickfont=dict(size=11, color=C_PRIMARY_D),
+                gridcolor="#cbd5e1",
+            ),
             bgcolor="white",
         ),
-        height=300,
-        margin=dict(l=40, r=40, t=20, b=20),
-        paper_bgcolor="rgba(0,0,0,0)",
+        height=280,
+        margin=dict(l=60, r=60, t=20, b=20),
+        paper_bgcolor="white",
+        font=dict(color=C_PRIMARY_D),
     )
     return fig
+
+
+def _layout_commun() -> dict:
+    """Paramètres de layout réutilisés par tous les graphes (texte sombre, fond blanc)."""
+    return dict(
+        plot_bgcolor="white",
+        paper_bgcolor="white",
+        font=dict(color=C_PRIMARY_D, size=12, family="Arial"),
+        xaxis=dict(tickfont=dict(color=C_PRIMARY_D), title_font=dict(color=C_PRIMARY_D)),
+        yaxis=dict(tickfont=dict(color=C_PRIMARY_D), title_font=dict(color=C_PRIMARY_D),
+                   gridcolor="#e2e8f0"),
+    )
 
 
 def _chart_t1(r_t1: dict) -> go.Figure:
@@ -584,14 +646,16 @@ def _chart_t1(r_t1: dict) -> go.Figure:
     fig = go.Figure(go.Bar(
         x=labels, y=sigmas, marker_color=couleurs,
         text=[f"σ = {s:.4f}" for s in sigmas], textposition="outside",
+        textfont=dict(color=C_PRIMARY_D, size=12),
     ))
     fig.add_hline(y=T1_SEUIL_SIGMA, line_dash="dash", line_color=C_WARNING,
-                  annotation_text=f"Seuil : {T1_SEUIL_SIGMA}", annotation_position="top right")
-    fig.update_layout(
-        yaxis=dict(title="Écart-type", rangemode="tozero"),
-        height=280, margin=dict(l=10, r=10, t=20, b=80),
-        plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
-    )
+                  annotation_text=f"Seuil : {T1_SEUIL_SIGMA}",
+                  annotation_position="top right",
+                  annotation_font_color=C_WARNING)
+    layout = _layout_commun()
+    layout["yaxis"]["title"] = dict(text="Écart-type", font=dict(color=C_PRIMARY_D))
+    layout["yaxis"]["rangemode"] = "tozero"
+    fig.update_layout(height=300, margin=dict(l=10, r=10, t=30, b=80), **layout)
     return fig
 
 
@@ -608,11 +672,14 @@ def _chart_t2(r_t2: dict) -> go.Figure:
         fig.add_trace(go.Bar(name=nm, x=labels, y=[v.get(m, 0) for v in variantes],
                              marker_color=col,
                              hovertemplate=f"<b>{nm}</b>: %{{y:.3f}}<extra></extra>"))
+    layout = _layout_commun()
+    layout["yaxis"]["title"] = dict(text="Score", font=dict(color=C_PRIMARY_D))
+    layout["yaxis"]["range"] = [0, 1.1]
     fig.update_layout(
-        barmode="group", yaxis=dict(range=[0, 1.1], title="Score"),
-        height=300, margin=dict(l=10, r=10, t=20, b=80),
-        plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
-        legend=dict(orientation="h", y=-0.25),
+        barmode="group",
+        height=320, margin=dict(l=10, r=10, t=30, b=80),
+        legend=dict(orientation="h", y=-0.22, font=dict(color=C_PRIMARY_D)),
+        **layout,
     )
     return fig
 
@@ -629,17 +696,18 @@ def _chart_t3(r_t3: dict) -> go.Figure:
     vals = list(moyennes.values())
     ecart_max = r_t3.get("ecart_max", 0)
     couleur = C_SUCCESS if ecart_max <= T3_SEUIL_ECART else C_DANGER
-    fig = go.Figure(go.Bar(x=labels, y=vals, marker_color=couleur,
-                            text=[f"{v:.4f}" for v in vals], textposition="outside"))
+    fig = go.Figure(go.Bar(
+        x=labels, y=vals, marker_color=couleur,
+        text=[f"{v:.4f}" for v in vals], textposition="outside",
+        textfont=dict(color=C_PRIMARY_D, size=12),
+    ))
+    layout = _layout_commun()
+    layout["yaxis"]["title"] = dict(text="Score moyen", font=dict(color=C_PRIMARY_D))
     if vals:
         y_min, y_max = min(vals), max(vals)
         marge = max((y_max - y_min) * 3, 0.05)
-        fig.update_yaxes(range=[max(0, y_min - marge), min(1.05, y_max + marge)])
-    fig.update_layout(
-        yaxis=dict(title="Score moyen"),
-        height=300, margin=dict(l=10, r=10, t=20, b=60),
-        plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
-    )
+        layout["yaxis"]["range"] = [max(0, y_min - marge), min(1.05, y_max + marge)]
+    fig.update_layout(height=320, margin=dict(l=10, r=10, t=30, b=60), **layout)
     return fig
 
 
@@ -655,11 +723,13 @@ def _chart_t4(r_t4: dict) -> go.Figure:
     fig.add_trace(go.Bar(name=f"Précision@{k}", x=noms, y=p_vals, marker_color="#3b82f6"))
     fig.add_trace(go.Bar(name=f"Rappel@{k}",    x=noms, y=r_vals, marker_color="#60a5fa"))
     fig.add_trace(go.Bar(name=f"NDCG@{k}",      x=noms, y=n_vals, marker_color=C_PRIMARY))
+    layout = _layout_commun()
+    layout["yaxis"]["range"] = [0, 1.1]
     fig.update_layout(
-        barmode="group", yaxis=dict(range=[0, 1.1]),
-        height=320, margin=dict(l=10, r=10, t=20, b=60),
-        plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
-        legend=dict(orientation="h", y=-0.2),
+        barmode="group",
+        height=320, margin=dict(l=10, r=10, t=30, b=60),
+        legend=dict(orientation="h", y=-0.2, font=dict(color=C_PRIMARY_D)),
+        **layout,
     )
     return fig
 
@@ -1068,15 +1138,23 @@ def _render_phase4(res: dict) -> None:
 
     col_gauge, col_verdict = st.columns([1, 1])
     with col_gauge:
-        st.plotly_chart(_gauge_score(score_final, "Score combiné final"),
+        st.markdown(
+            f"""<div class='result-card' style='height:340px; padding:0.5rem; display:flex;
+                       flex-direction:column; justify-content:center; align-items:center;'>""",
+            unsafe_allow_html=True,
+        )
+        st.plotly_chart(_gauge_score(score_final, "Score combiné"),
                         use_container_width=True, config={"displayModeBar": False})
+        st.markdown("</div>", unsafe_allow_html=True)
     with col_verdict:
         st.markdown(
-            f"""<div class='result-card' style='height: 100%; display:flex; flex-direction:column; justify-content:center;'>
-            <div style='font-size:3rem; line-height:1; text-align:center;'>{verdict_emoji}</div>
-            <h3 style='text-align:center; margin:0.5rem 0; color:{C_PRIMARY_D};'>{verdict_text}</h3>
-            <p style='text-align:center; color:{C_NEUTRAL}; margin:0;'>{recommandation}</p>
-            <div style='text-align:center; margin-top:0.8rem;'>{_verdict_pill(score_final, knock_out)}</div>
+            f"""<div class='result-card' style='height:340px; display:flex;
+                       flex-direction:column; justify-content:center; align-items:center;
+                       text-align:center; padding:1.5rem;'>
+            <div style='font-size:3.5rem; line-height:1;'>{verdict_emoji}</div>
+            <h3 style='margin:0.7rem 0 0.4rem; color:{C_PRIMARY_D}; font-size:1.3rem;'>{verdict_text}</h3>
+            <p style='color:{C_NEUTRAL}; margin:0 0 1rem; line-height:1.5;'>{recommandation}</p>
+            <div>{_verdict_pill(score_final, knock_out)}</div>
             </div>""",
             unsafe_allow_html=True,
         )
@@ -1120,13 +1198,25 @@ def _render_phase4(res: dict) -> None:
 
     # ── DÉTAIL DES MÉTHODES ─────────────────────────────────────────────────
     st.markdown("### 🔬 Détail des 4 méthodes de scoring")
-    col_bar, col_radar = st.columns([3, 2])
+    col_bar, col_radar = st.columns(2)
     with col_bar:
+        st.markdown(
+            f"""<div class='result-card' style='height:360px; padding:1rem;'>
+            <h3 style='margin-top:0; font-size:1rem;'>📊 Score par méthode</h3>""",
+            unsafe_allow_html=True,
+        )
         st.plotly_chart(_chart_methodes(scores), use_container_width=True,
                         config={"displayModeBar": False})
+        st.markdown("</div>", unsafe_allow_html=True)
     with col_radar:
+        st.markdown(
+            f"""<div class='result-card' style='height:360px; padding:1rem;'>
+            <h3 style='margin-top:0; font-size:1rem;'>🎯 Décomposition des règles métier</h3>""",
+            unsafe_allow_html=True,
+        )
         st.plotly_chart(_chart_radar(detail), use_container_width=True,
                         config={"displayModeBar": False})
+        st.markdown("</div>", unsafe_allow_html=True)
 
     with st.expander("📚 Comprendre chaque méthode"):
         st.markdown(
