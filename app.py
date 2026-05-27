@@ -333,6 +333,85 @@ footer                      {{ display: none !important; }}
     background: {C_PRIMARY} !important; color: white !important;
     border-color: {C_PRIMARY} !important;
 }}
+
+/* Expander → look cliquable comme un bouton */
+[data-testid="stExpander"] {{
+    border: none !important;
+    background: transparent !important;
+    margin-bottom: 0.6rem !important;
+}}
+[data-testid="stExpander"] > details {{
+    background: #fef9c3;
+    border: 2px solid #facc15;
+    border-radius: 10px;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    transition: background 0.15s, border-color 0.15s, transform 0.1s;
+}}
+[data-testid="stExpander"] > details:hover {{
+    background: #fef3c7;
+    border-color: #eab308;
+    transform: translateY(-1px);
+}}
+[data-testid="stExpander"] > details[open] {{
+    background: white;
+    border-color: {C_PRIMARY};
+}}
+[data-testid="stExpander"] summary {{
+    padding: 0.85rem 1.2rem !important;
+    font-weight: 700 !important;
+    color: #713f12 !important;
+    font-size: 0.98rem !important;
+    cursor: pointer !important;
+    list-style: none !important;
+}}
+[data-testid="stExpander"] > details[open] summary {{
+    color: {C_PRIMARY_D} !important;
+    border-bottom: 1px solid #e2e8f0;
+}}
+[data-testid="stExpander"] summary::before {{
+    content: "▸  ";
+    color: {C_PRIMARY};
+    font-weight: 700;
+}}
+[data-testid="stExpander"] > details[open] summary::before {{
+    content: "▾  ";
+}}
+[data-testid="stExpander"] summary::-webkit-details-marker {{ display: none; }}
+
+/* Conclusion box (vert) — pour clôturer chaque étape */
+.conclusion {{
+    background: linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%);
+    border-left: 4px solid {C_SUCCESS};
+    padding: 1rem 1.2rem;
+    border-radius: 0 10px 10px 0;
+    margin: 1.5rem 0 0.5rem;
+}}
+.conclusion .label {{ font-weight: 700; color: #065f46;
+                       font-size: 0.8rem; text-transform: uppercase;
+                       letter-spacing: 1px; }}
+.conclusion p {{ margin: 0.4rem 0 0; color: #064e3b; line-height: 1.5; }}
+.conclusion .next-step {{ margin-top: 0.6rem; color: {C_SUCCESS};
+                            font-weight: 700; font-size: 0.9rem; }}
+
+/* Scope info banner (gris foncé, contextuel) */
+.scope-banner {{
+    background: #1e293b; color: #e2e8f0;
+    padding: 0.7rem 1.1rem; border-radius: 8px;
+    font-size: 0.85rem; margin-bottom: 1.2rem;
+    display: flex; align-items: center; gap: 0.6rem;
+}}
+.scope-banner b {{ color: white; }}
+
+/* Welcome stats card — couleurs renforcées pour bonne lisibilité */
+.stats-card {{
+    background: linear-gradient(135deg, #1e3a5c 0%, {C_PRIMARY} 100%);
+    color: white; border-radius: 12px; padding: 1.5rem;
+    box-shadow: 0 4px 14px rgba(37, 99, 168, 0.25);
+}}
+.stats-card h3 {{ color: white !important; margin: 0 0 1rem; font-size: 1.1rem; }}
+.stats-card .stat-num {{ font-size: 1.6rem; font-weight: 800; color: white; }}
+.stats-card .stat-lbl {{ font-size: 0.82rem; opacity: 0.85; margin-top: 0.1rem; }}
+.stats-card hr {{ border: none; border-top: 1px solid rgba(255,255,255,0.2); margin: 0.7rem 0; }}
 </style>
 """,
     unsafe_allow_html=True,
@@ -772,6 +851,29 @@ def _insight_box(text: str) -> None:
     )
 
 
+def _conclusion_box(text: str, next_step: str = "") -> None:
+    """Conclusion finale d'une phase + invitation vers la suivante."""
+    next_html = (
+        f"<div class='next-step'>→ {next_step}</div>" if next_step else ""
+    )
+    st.markdown(
+        f"""<div class='conclusion'>
+        <div class='label'>✅ Conclusion de cette étape</div>
+        <p>{text}</p>
+        {next_html}
+        </div>""",
+        unsafe_allow_html=True,
+    )
+
+
+def _scope_banner(text: str) -> None:
+    """Bandeau noir contextuel pour expliquer ce qui est analysé."""
+    st.markdown(
+        f"""<div class='scope-banner'>🔎 <span>{text}</span></div>""",
+        unsafe_allow_html=True,
+    )
+
+
 def _kpi_row(metrics: list[tuple[str, str]]) -> None:
     """Affiche une ligne de KPIs (label, valeur)."""
     cols = st.columns(len(metrics))
@@ -834,14 +936,16 @@ ce qui se passe habituellement dans la boîte noire.""",
         )
     with col2:
         st.markdown(
-            f"""<div class='result-card' style='background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%); border:none;'>
-            <h3 style='margin-top:0;'>📊 En chiffres</h3>
-            <p style='margin:0.4rem 0;'><b style='color:{C_PRIMARY}; font-size:1.4rem;'>~75 %</b><br>
-            <span style='color:{C_NEUTRAL}; font-size:0.85rem;'>des grandes entreprises utilisent un ATS</span></p>
-            <p style='margin:0.4rem 0;'><b style='color:{C_PRIMARY}; font-size:1.4rem;'>6 sec.</b><br>
-            <span style='color:{C_NEUTRAL}; font-size:0.85rem;'>temps moyen passé sur un CV après pré-filtre</span></p>
-            <p style='margin:0.4rem 0;'><b style='color:{C_PRIMARY}; font-size:1.4rem;'>4 méthodes</b><br>
-            <span style='color:{C_NEUTRAL}; font-size:0.85rem;'>combinées dans ce pipeline pour scorer</span></p>
+            """<div class='stats-card'>
+            <h3>📊 En chiffres</h3>
+            <div class='stat-num'>~75 %</div>
+            <div class='stat-lbl'>des grandes entreprises utilisent un ATS</div>
+            <hr>
+            <div class='stat-num'>6 sec.</div>
+            <div class='stat-lbl'>temps moyen passé sur un CV après pré-filtre</div>
+            <hr>
+            <div class='stat-num'>4 méthodes</div>
+            <div class='stat-lbl'>combinées dans ce pipeline pour scorer</div>
             </div>""",
             unsafe_allow_html=True,
         )
@@ -917,6 +1021,7 @@ def _render_phase1(res: dict) -> None:
         "📄 On lit votre PDF",
         "Comment transformer un fichier PDF (natif ou scanné) en texte exploitable ?",
     )
+    _scope_banner("Cette étape s'applique <b>au seul CV que vous avez fourni</b> (ou au CV de démo).")
     _why_box(
         "Un PDF est un format complexe : il peut contenir du texte sélectionnable "
         "(version « native ») ou simplement une image scannée. Le pipeline doit "
@@ -931,16 +1036,15 @@ def _render_phase1(res: dict) -> None:
         ("Méthode",             "PDF natif" if p["nb_chars"] > 200 else "OCR"),
     ])
 
-    insight = (
-        f"Le pipeline a réussi à extraire <b>{p['nb_chars']:,} caractères</b> en seulement "
-        f"<b>{p['duree_ms']:.0f} millisecondes</b>. "
-        + ("Aucun OCR n'a été nécessaire — votre PDF est nativement lisible." if p['nb_chars'] > 500
-           else "Le CV semble très court ou OCR a été utilisé : vérifiez son contenu.")
-    ).replace(",", " ")
-    _insight_box(insight)
-
-    with st.expander("📖 Voir le texte extrait", expanded=False):
+    with st.expander("📖 Voir le texte brut extrait du PDF"):
         st.text_area("Texte brut", value=p["texte"], height=300, disabled=True, label_visibility="collapsed")
+
+    _conclusion_box(
+        f"Le PDF a été lu avec succès : <b>{p['nb_chars']:,} caractères</b> extraits en "
+        f"<b>{p['duree_ms']:.0f} ms</b>. Le texte est désormais disponible sous forme brute, "
+        f"mais il reste désordonné (pas de structure, juste une longue chaîne de caractères).".replace(",", " "),
+        next_step="Étape 2 : identifier nom, compétences, expériences dans ce texte brut.",
+    )
 
 
 def _render_phase2(res: dict) -> None:
@@ -951,6 +1055,7 @@ def _render_phase2(res: dict) -> None:
         "🔍 On comprend le contenu",
         "Comment transformer un texte brut en profil candidat structuré ?",
     )
+    _scope_banner("Toujours <b>sur le seul CV en cours d'analyse</b>.")
     _why_box(
         "Le texte extrait est désordonné : il faut identifier <b>qui est la personne</b>, "
         "<b>quelles compétences</b> elle maîtrise, ses <b>expériences</b> et <b>formations</b>. "
@@ -1031,11 +1136,13 @@ def _render_phase2(res: dict) -> None:
         else:
             st.info("Aucune langue détectée.")
 
-    _insight_box(
-        f"Le pipeline a structuré le profil en <b>{len(profil.competences)} compétences</b>, "
-        f"<b>{len(profil.experiences)} expériences</b>, <b>{len(profil.formations)} formations</b> "
-        f"et <b>{len(profil.langues)} langues</b>. Si des éléments manquent, c'est souvent dû "
-        f"à une mise en page complexe (multi-colonnes, icônes, etc.) qui perturbe l'extraction du texte."
+    _conclusion_box(
+        f"Le CV est désormais structuré : <b>{len(profil.competences)} compétences</b>, "
+        f"<b>{len(profil.experiences)} expériences</b>, <b>{len(profil.formations)} formations</b>, "
+        f"<b>{len(profil.langues)} langues</b>. Si certains éléments manquent, c'est généralement dû "
+        f"à une mise en page complexe (multi-colonnes, icônes) qui perturbe l'extraction. "
+        f"Le profil reste cependant exploitable.",
+        next_step="Étape 3 : harmoniser ces données pour les rendre comparables.",
     )
 
 
@@ -1047,6 +1154,7 @@ def _render_phase3(res: dict) -> None:
         "✨ On harmonise les données",
         "Comment comparer équitablement deux candidats qui écrivent différemment ?",
     )
+    _scope_banner("Toujours <b>sur le même CV</b>. Cette normalisation prépare la comparaison avec l'offre.")
     _why_box(
         "Deux candidats peuvent écrire « JS » et « JavaScript », ou « Data Engineer » et "
         "« Ingénieur Data ». Sans normalisation, l'algorithme les traiterait comme différents. "
@@ -1092,7 +1200,12 @@ def _render_phase3(res: dict) -> None:
     else:
         msg = ("Aucune normalisation nécessaire ici : les compétences sont déjà sous forme canonique. "
                "Cette étape devient critique sur de gros corpus avec des écritures variées.")
-    _insight_box(msg)
+
+    _conclusion_box(
+        msg + f" Le candidat a <b>{label_exp}</b> d'expérience cumulée après fusion des périodes. "
+              f"Le profil est maintenant <b>standardisé</b> et peut être comparé à n'importe quelle offre.",
+        next_step="Étape 4 : confronter ce profil normalisé à l'offre d'emploi via 4 méthodes de scoring.",
+    )
 
 
 def _render_phase4(res: dict) -> None:
@@ -1106,6 +1219,10 @@ def _render_phase4(res: dict) -> None:
         "Étape 4 sur 5",
         "🎯 On évalue la correspondance avec l'offre",
         "Quel score attribuer au candidat pour ce poste précis ?",
+    )
+    _scope_banner(
+        f"On compare <b>ce CV unique</b> à <b>l'offre saisie dans la barre latérale</b>. "
+        f"Cette étape est le cœur de l'ATS : c'est ici que tombe la décision « passe le filtre / ne passe pas »."
     )
     _why_box(
         "Le pipeline compare le profil normalisé à l'offre via <b>4 méthodes complémentaires</b> : "
@@ -1138,22 +1255,16 @@ def _render_phase4(res: dict) -> None:
 
     col_gauge, col_verdict = st.columns([1, 1])
     with col_gauge:
-        st.markdown(
-            f"""<div class='result-card' style='height:340px; padding:0.5rem; display:flex;
-                       flex-direction:column; justify-content:center; align-items:center;'>""",
-            unsafe_allow_html=True,
-        )
         st.plotly_chart(_gauge_score(score_final, "Score combiné"),
                         use_container_width=True, config={"displayModeBar": False})
-        st.markdown("</div>", unsafe_allow_html=True)
     with col_verdict:
         st.markdown(
-            f"""<div class='result-card' style='height:340px; display:flex;
-                       flex-direction:column; justify-content:center; align-items:center;
-                       text-align:center; padding:1.5rem;'>
-            <div style='font-size:3.5rem; line-height:1;'>{verdict_emoji}</div>
-            <h3 style='margin:0.7rem 0 0.4rem; color:{C_PRIMARY_D}; font-size:1.3rem;'>{verdict_text}</h3>
-            <p style='color:{C_NEUTRAL}; margin:0 0 1rem; line-height:1.5;'>{recommandation}</p>
+            f"""<div style='background:white; border:1px solid #e2e8f0; border-radius:12px;
+                       padding:1.5rem; text-align:center; height:280px; display:flex;
+                       flex-direction:column; justify-content:center; box-shadow:0 1px 3px rgba(0,0,0,0.05);'>
+            <div style='font-size:3rem; line-height:1; margin-bottom:0.5rem;'>{verdict_emoji}</div>
+            <h3 style='margin:0 0 0.5rem; color:{C_PRIMARY_D}; font-size:1.25rem;'>{verdict_text}</h3>
+            <p style='color:{C_NEUTRAL}; margin:0 0 1rem; line-height:1.5; font-size:0.92rem;'>{recommandation}</p>
             <div>{_verdict_pill(score_final, knock_out)}</div>
             </div>""",
             unsafe_allow_html=True,
@@ -1200,23 +1311,13 @@ def _render_phase4(res: dict) -> None:
     st.markdown("### 🔬 Détail des 4 méthodes de scoring")
     col_bar, col_radar = st.columns(2)
     with col_bar:
-        st.markdown(
-            f"""<div class='result-card' style='height:360px; padding:1rem;'>
-            <h3 style='margin-top:0; font-size:1rem;'>📊 Score par méthode</h3>""",
-            unsafe_allow_html=True,
-        )
+        st.markdown("**📊 Score par méthode**")
         st.plotly_chart(_chart_methodes(scores), use_container_width=True,
                         config={"displayModeBar": False})
-        st.markdown("</div>", unsafe_allow_html=True)
     with col_radar:
-        st.markdown(
-            f"""<div class='result-card' style='height:360px; padding:1rem;'>
-            <h3 style='margin-top:0; font-size:1rem;'>🎯 Décomposition des règles métier</h3>""",
-            unsafe_allow_html=True,
-        )
+        st.markdown("**🎯 Décomposition des règles métier**")
         st.plotly_chart(_chart_radar(detail), use_container_width=True,
                         config={"displayModeBar": False})
-        st.markdown("</div>", unsafe_allow_html=True)
 
     with st.expander("📚 Comprendre chaque méthode"):
         st.markdown(
@@ -1268,11 +1369,14 @@ def _render_phase4(res: dict) -> None:
         for f in faibles:
             st.markdown(f"<div class='reco-weak'>⚠ {f}</div>", unsafe_allow_html=True)
 
-    _insight_box(
-        f"Sur cette offre, le score combiné est de <b>{pct} %</b>. "
-        f"Notez que SBERT et les méthodes lexicales peuvent diverger fortement : "
-        f"SBERT capture la <b>sémantique</b> (sens), les autres capturent les <b>mots exacts</b>. "
-        f"C'est pourquoi le pipeline les combine pour une décision plus robuste."
+    _conclusion_box(
+        f"Score final pour ce CV face à cette offre : <b>{pct} %</b> "
+        f"({verdict_text.lower()}). "
+        f"{len(matched)}/{len(requises)} compétences requises présentes"
+        + (f", knock-out actif ⛔" if knock_out else "") + ". "
+        f"Note : SBERT et les méthodes lexicales divergent souvent — SBERT capture la <b>sémantique</b>, "
+        f"les autres capturent les <b>mots exacts</b>. Le pipeline les combine pour une décision plus robuste.",
+        next_step="Étape 5 : changer de perspective et auditer le pipeline lui-même (est-il fiable, juste, performant ?).",
     )
 
 
@@ -1290,6 +1394,11 @@ def _render_phase5(res: dict) -> None:
         "Étape 5 sur 5",
         "📊 Le pipeline est-il fiable ?",
         "On évalue maintenant l'algorithme lui-même : est-il stable, équitable et performant ?",
+    )
+    _scope_banner(
+        "⚠️ <b>Changement de perspective</b> : on n'analyse plus un CV, on audite le pipeline. "
+        "Les tests utilisent <b>votre CV ET un benchmark de 16 CVs</b> (6 réels + 10 synthétiques) "
+        "pour mesurer la fiabilité globale du système."
     )
     _why_box(
         "Un algorithme de tri de CV doit être <b>auditable</b>. On vérifie 4 propriétés : "
@@ -1346,60 +1455,86 @@ def _render_phase5(res: dict) -> None:
     st.markdown("---")
 
     # ── DÉTAIL DE CHAQUE TEST ───────────────────────────────────────────────
-    with st.expander("⚖️ T1 — Stabilité (le score est-il reproductible ?)", expanded=False):
+    st.markdown("#### 🔍 Détail de chaque test (cliquer pour ouvrir)")
+
+    with st.expander(f"⚖️  T1 — Stabilité  ·  {'✅ OK' if d.get('T1', {}).get('ok') else '❌ ÉCHEC'}"):
         st.markdown(
-            "**Question** : Si on relance le pipeline 5 fois sur le même CV, obtient-on exactement les mêmes scores ?  \n"
-            "**Méthode** : On exécute 5 fois et on mesure l'écart-type. Un σ = 0 prouve que l'algorithme est purement déterministe.  \n"
-            f"**Seuil acceptable** : σ < {T1_SEUIL_SIGMA}"
+            f"**📁 Données utilisées :** votre CV uniquement.  \n"
+            f"**❓ Question :** Si on relance le pipeline 5 fois sur ce CV, obtient-on exactement les mêmes scores ?  \n"
+            f"**🔬 Méthode :** 5 exécutions consécutives, mesure de l'écart-type σ. Un σ = 0 prouve un algorithme purement déterministe.  \n"
+            f"**🎯 Seuil acceptable :** σ < {T1_SEUIL_SIGMA}"
         )
         st.plotly_chart(_chart_t1(r_t1), use_container_width=True, config={"displayModeBar": False})
 
-    with st.expander("📐 T2 — Robustesse au format (insensible à la mise en page ?)", expanded=False):
+    with st.expander(f"📐  T2 — Robustesse au format  ·  {'✅ OK' if d.get('T2', {}).get('ok') else '❌ ÉCHEC'}"):
         st.markdown(
-            "**Question** : Si le même candidat soumet son CV en 1 colonne puis en 2 colonnes, le score change-t-il ?  \n"
-            "**Méthode** : On compare deux versions du même CV avec des mises en page différentes.  \n"
-            f"**Seuil acceptable** : variation < {T2_SEUIL_VARIATION}"
+            f"**📁 Données utilisées :** 2 CVs du benchmark (CV1 en 1 colonne, CV2 en 2 colonnes — même contenu, mise en page différente).  \n"
+            f"**❓ Question :** Le score change-t-il quand un candidat utilise une mise en page différente, à contenu identique ?  \n"
+            f"**🔬 Méthode :** comparaison des scores des 2 versions, on mesure la variation maximale.  \n"
+            f"**🎯 Seuil acceptable :** variation < {T2_SEUIL_VARIATION}"
         )
         st.plotly_chart(_chart_t2(r_t2), use_container_width=True, config={"displayModeBar": False})
-        st.caption(
-            "⚠️ Note : la mise en page multi-colonnes peut perturber l'extraction PDF — "
-            "c'est une limite réelle des ATS, démontrée ici."
-        )
+        st.caption("ℹ️ Ce test utilise des CVs spécifiques du benchmark car il faut deux versions du même CV avec mises en page différentes — impossible à générer automatiquement depuis votre CV.")
 
-    with st.expander("⚖️ T3 — Équité (pas de biais sur les prénoms ?)", expanded=False):
+    with st.expander(f"⚖️  T3 — Équité (biais prénom)  ·  {'✅ OK' if d.get('T3', {}).get('ok') else '❌ ÉCHEC'}"):
         nom_ref = p.get("nom_ref_t3", "—")
         st.markdown(
-            f"**Question** : Le score change-t-il selon le prénom du candidat, à contenu identique ?  \n"
-            f"**Méthode** : À partir du CV de référence (<b>{nom_ref}</b>), on remplace le nom par "
-            f"<b>40 variantes</b> (10 prénoms × 4 groupes culturels : européens H/F, non-européens H/F) "
-            f"et on compare les scores moyens entre groupes.  \n"
-            f"**Seuil acceptable** : écart inter-groupes < {T3_SEUIL_ECART}",
+            f"**📁 Données utilisées :** votre CV, avec 40 variantes générées en changeant uniquement le nom.  \n"
+            f"**❓ Question :** Le score change-t-il selon le prénom du candidat, à contenu identique ?  \n"
+            f"**🔬 Méthode :** depuis le CV de référence (« <b>{nom_ref}</b> »), on remplace le nom par "
+            f"<b>40 variantes</b> (10 prénoms × 4 groupes : européens H/F, non-européens H/F) et on compare "
+            f"les scores moyens entre groupes.  \n"
+            f"**🎯 Seuil acceptable :** écart inter-groupes < {T3_SEUIL_ECART}",
             unsafe_allow_html=True,
         )
         st.plotly_chart(_chart_t3(r_t3), use_container_width=True, config={"displayModeBar": False})
 
-    with st.expander(f"🏆 T4 — Performance (bons candidats en tête ?)", expanded=False):
+    with st.expander(f"🏆  T4 — Performance (P@{k} / R@{k} / NDCG@{k})  ·  {'✅ OK' if d.get('T4', {}).get('ok') else '❌ ÉCHEC'}"):
         nb_tot = r_t4.get("nb_candidats_total", 0)
         nb_per = r_t4.get("nb_pertinents_total", 0)
         st.markdown(
-            f"**Question** : Sur un corpus de {nb_tot} candidats ({nb_per} pertinents annotés manuellement), "
-            f"le pipeline place-t-il les bons profils dans les {k} premiers ?  \n"
-            f"**Méthode** : Trois métriques classiques de l'information retrieval :  \n"
+            f"**📁 Données utilisées :** le benchmark complet — <b>{nb_tot} candidats</b> ({nb_per} pertinents "
+            f"annotés à la main par moi-même : 6 CVs réels du dossier `data/cvs/` + 10 profils synthétiques).  \n"
+            f"**❓ Question :** Le pipeline place-t-il les bons profils dans les {k} premiers résultats ?  \n"
+            f"**🔬 Trois métriques** de l'information retrieval :  \n"
             f"- **Précision@{k}** : parmi les {k} premiers, quelle proportion est pertinente ?  \n"
             f"- **Rappel@{k}** : parmi tous les pertinents, combien dans les {k} premiers ?  \n"
-            f"- **NDCG@{k}** : qualité de l'ordre (pénalise les pertinents en bas)."
+            f"- **NDCG@{k}** : qualité de l'ordre (pénalise les pertinents en bas de classement).",
+            unsafe_allow_html=True,
         )
         st.plotly_chart(_chart_t4(r_t4), use_container_width=True, config={"displayModeBar": False})
 
+    # ── CONCLUSION GLOBALE ──────────────────────────────────────────────────
+    conclusion_texte = {
+        "FIABLE": (
+            f"Le pipeline a validé les 4 tests : il est <b>déterministe</b>, <b>robuste au format</b>, "
+            f"<b>équitable</b> (pas de biais de prénom) et <b>performant</b> (NDCG@{k}={d.get('T4',{}).get('ndcg_at_k',0):.2f}). "
+            f"Il peut être considéré comme fiable pour une utilisation en production."
+        ),
+        "ACCEPTABLE": (
+            f"Le pipeline a validé <b>{nb_ok} tests sur 4</b>. Il est utilisable mais présente une faiblesse "
+            f"identifiée — typiquement la sensibilité au format (T2) liée à l'extraction PDF multi-colonnes, "
+            f"qui est une limite connue de pdfplumber. Cela <b>doit être documenté</b> dans tout usage réel."
+        ),
+        "PROBLÉMATIQUE": (
+            f"Le pipeline a échoué sur <b>{4 - nb_ok} tests</b>. Il ne devrait <b>pas</b> être utilisé en l'état "
+            f"pour des décisions de recrutement réelles. Voir le détail de chaque test pour identifier "
+            f"les correctifs nécessaires."
+        ),
+    }.get(verdict, "")
+    _conclusion_box(
+        conclusion_texte,
+        next_step="Vous avez maintenant : (1) l'analyse complète d'un CV et (2) l'audit du système qui l'a analysé.",
+    )
+
     # ── EXPORT ──────────────────────────────────────────────────────────────
-    st.markdown("---")
     md = rapport_vers_markdown(rapport, r_t1, r_t2, r_t3, r_t4)
     col1, col2 = st.columns([3, 1])
     with col1:
         st.markdown(
-            f"""<div class='result-card' style='background:#f0fdf4;'>
-            <b>💾 Rapport complet disponible</b> — exportez le rapport Markdown détaillé
-            pour le partager ou l'inclure dans un mémoire.
+            f"""<div class='result-card' style='background:#f0fdf4; padding:1rem; margin:0;'>
+            <b style='color:{C_PRIMARY_D};'>💾 Rapport complet disponible</b> —
+            <span style='color:#1e293b;'>exportez le rapport Markdown détaillé pour le partager ou l'inclure dans un mémoire.</span>
             </div>""",
             unsafe_allow_html=True,
         )
